@@ -102,14 +102,22 @@ final class AppModel {
         NSWorkspace.shared.activateFileViewerSelecting([summary.url])
     }
 
-    /// Puts one slide on the clipboard as PNG, rendered like the export at Instagram size.
-    /// A panorama goes on as one image per frame; a video slide as its first frame.
+    /// Puts one slide on the clipboard, see `SlideClipboard`.
     func copy(_ slide: Slide.ID, of summary: ProjectSummary) {
-        guard let project = try? library.load(summary.url),
-              let index = project.slides.firstIndex(where: { $0.id == slide }) else { return }
+        guard let project = try? library.load(summary.url) else { return }
         let library = library
         let url = summary.url
-        let exporter = Exporter(project: project, scale: EditorModel.ExportSize.instagram.rawValue) { library.mediaURL($0, in: url) }
+        SlideClipboard.copy(slide, of: project) { library.mediaURL($0, in: url) }
+    }
+}
+
+/// Puts one slide on the clipboard as PNG, rendered like the export at Instagram size.
+/// A panorama goes on as one image per frame; a video slide as its first frame.
+enum SlideClipboard {
+    @MainActor
+    static func copy(_ slide: Slide.ID, of project: Project, mediaURL: @escaping @Sendable (String) -> URL) {
+        guard let index = project.slides.firstIndex(where: { $0.id == slide }) else { return }
+        let exporter = Exporter(project: project, scale: EditorModel.ExportSize.instagram.rawValue, mediaURL: mediaURL)
         Task {
             let items = await exporter.render(slideAt: index).compactMap { image -> NSPasteboardItem? in
                 guard let png = Exporter.pngData(image) else { return nil }

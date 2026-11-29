@@ -36,6 +36,45 @@ struct TextTests {
         #expect(abs(TextRenderer.rect(of: box).maxX - right) < 0.01)
     }
 
+    @Test func turnedTextKeepsItsTopWhileTyping() {
+        var box = TextBox(text: "Hi", x: 100, y: 100)
+        box.alignment = .center
+        box.angle = 30
+        let top = box.point(at: CGPoint(x: 0, y: -0.5))
+        box.setText("Hello\nthere, world")
+        let now = box.point(at: CGPoint(x: 0, y: -0.5))
+        #expect(abs(now.x - top.x) < 0.01 && abs(now.y - top.y) < 0.01)
+    }
+
+    @Test func scalingKeepsTheOppositeCorner() {
+        var box = TextBox(text: "Hello", x: 100, y: 100, width: 300)
+        box.angle = -20
+        let corner = box.corners[0]
+        box.scale(by: 0.5, keeping: CGPoint(x: -0.5, y: -0.5))
+        #expect(box.size == 32)
+        #expect(box.width == 150)
+        #expect(abs(box.corners[0].x - corner.x) < 0.01 && abs(box.corners[0].y - corner.y) < 0.01)
+    }
+
+    @Test func turnedTextHitsAlongItsAngle() {
+        var box = TextBox(text: "A long line of text", x: 0, y: 0)
+        let rect = TextRenderer.rect(of: box)
+        let end = CGPoint(x: rect.maxX - 5, y: rect.midY)
+        #expect(box.contains(end))
+        box.angle = 90
+        #expect(!box.contains(end))
+        #expect(box.contains(CGPoint(x: rect.midX, y: rect.midY + rect.width / 2 - 5)))
+    }
+
+    @Test func angleRoundTripsAndDefaultsToZero() throws {
+        var box = TextBox(text: "Hi", x: 0, y: 0)
+        box.angle = 12.5
+        #expect(try JSONDecoder().decode(TextBox.self, from: JSONEncoder().encode(box)).angle == 12.5)
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(box)) as! [String: Any]
+        json.removeValue(forKey: "angle")
+        #expect(try JSONDecoder().decode(TextBox.self, from: JSONSerialization.data(withJSONObject: json)).angle == 0)
+    }
+
     @Test func fixedWidthWraps() {
         let box = TextBox(text: "Hello there, world, this wraps", x: 0, y: 0, width: 200)
         let size = TextRenderer.size(of: box)

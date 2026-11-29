@@ -124,6 +124,7 @@ struct SlidesTools {
         "line_height": number("Line height in % of the font size, e.g. 120. 0 = the font's own."),
         "letter_spacing": number("Letter spacing in % of the font size, e.g. -2."),
         "opacity": number("Opacity in %, 0...100 (default 100)."),
+        "angle": number("Rotation in degrees, clockwise around the box's middle, -180...180."),
     ]
 
     private static func tool(
@@ -541,6 +542,7 @@ struct SlidesTools {
             if let lineHeight = args.double("line_height") { box.lineHeight = lineHeight > 0 ? max(lineHeight, 10) : nil }
             if let spacing = args.double("letter_spacing") { box.letterSpacing = spacing }
             if let opacity = args.double("opacity") { box.opacity = min(max(opacity, 0), 100) }
+            if let angle = args.double("angle") { box.angle = min(max(angle, -180), 180) }
         }
     }
 
@@ -628,6 +630,7 @@ struct SlidesTools {
                             "lineHeight": box.lineHeight ?? NSNull(),
                             "letterSpacing": box.letterSpacing,
                             "opacity": box.opacity,
+                            "angle": box.angle,
                         ] as [String: Any]
                     },
                 ] as [String: Any]

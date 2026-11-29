@@ -88,6 +88,7 @@ private struct FilmstripItem: View {
                 editor.addSlide()
             }
             Button("Duplicate Slide") { editor.duplicateSlide(slide.id) }
+            Button("Copy") { editor.copySlide(slide.id) }
             Divider()
             Button("Delete Slide", role: .destructive) { editor.removeSlide(slide.id) }
                 .disabled(editor.project.slides.count < 2)

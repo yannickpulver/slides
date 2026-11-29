@@ -29,6 +29,8 @@ public struct TextBox: Codable, Equatable, Sendable, Identifiable {
     public var letterSpacing = 0.0
     /// Opacity in percent, 0...100, like Figma.
     public var opacity = 100.0
+    /// Rotation in degrees, clockwise, around the middle of the box.
+    public var angle = 0.0
 
     public init(text: String, x: Double, y: Double, width: Double? = nil) {
         self.text = text
@@ -38,7 +40,7 @@ public struct TextBox: Codable, Equatable, Sendable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, text, x, y, width, font, size, color, alignment, lineHeight, letterSpacing, opacity
+        case id, text, x, y, width, font, size, color, alignment, lineHeight, letterSpacing, opacity, angle
     }
 
     /// Missing values fall back to the defaults, so later additions keep older projects readable.
@@ -56,6 +58,7 @@ public struct TextBox: Codable, Equatable, Sendable, Identifiable {
         lineHeight = try? c.decodeIfPresent(Double.self, forKey: .lineHeight)
         letterSpacing = (try? c.decodeIfPresent(Double.self, forKey: .letterSpacing)) ?? 0
         opacity = (try? c.decodeIfPresent(Double.self, forKey: .opacity)) ?? 100
+        angle = (try? c.decodeIfPresent(Double.self, forKey: .angle)) ?? 0
     }
 }
 
@@ -82,6 +85,12 @@ public enum TextRenderer {
         let layout = Layout(box)
         let width = box.width ?? ceil(layout.widest)
         context.saveGState()
+        if box.angle != 0 {
+            let middle = CGPoint(x: box.x + width / 2, y: box.y + ceil(layout.height) / 2)
+            context.translateBy(x: middle.x, y: middle.y)
+            context.rotate(by: box.angle * .pi / 180)
+            context.translateBy(x: -middle.x, y: -middle.y)
+        }
         // Opacity applies to the box as a whole, so glyphs that touch (script fonts) don't darken where they overlap.
         let translucent = box.opacity < 100
         if translucent {
@@ -179,17 +188,55 @@ extension TextBox {
     }
 
     /// Sets the text. An auto-width box keeps its alignment edge in place: centered text grows to both sides, right-aligned text to the left.
+    /// The top stays put, also when the box is turned.
     public mutating func setText(_ text: String) {
-        let before = TextRenderer.size(of: self).width
+        let before = self
         self.text = text
-        guard width == nil else { return }
-        let grown = TextRenderer.size(of: self).width - before
-        let shift = switch alignment {
-        case .left: 0.0
-        case .center: grown / 2
-        case .right: grown
+        let edge: Double = switch (width, alignment) {
+        case (.some, _), (nil, .left): -0.5
+        case (nil, .center): 0
+        case (nil, .right): 0.5
         }
-        x -= shift
+        keep(CGPoint(x: edge, y: -0.5), of: before)
+    }
+
+    /// A point of the turned box, given in parts of its size from the middle: (-0.5, -0.5) is the top-left corner.
+    public func point(at unit: CGPoint) -> CGPoint {
+        let rect = TextRenderer.rect(of: self)
+        let radians = angle * .pi / 180
+        let dx = unit.x * rect.width, dy = unit.y * rect.height
+        return CGPoint(x: rect.midX + dx * cos(radians) - dy * sin(radians), y: rect.midY + dx * sin(radians) + dy * cos(radians))
+    }
+
+    /// Corners of the turned box: top left, top right, bottom right, bottom left.
+    public var corners: [CGPoint] {
+        [CGPoint(x: -0.5, y: -0.5), CGPoint(x: 0.5, y: -0.5), CGPoint(x: 0.5, y: 0.5), CGPoint(x: -0.5, y: 0.5)].map(point(at:))
+    }
+
+    /// Whether `point` (canvas pixels) lies on the turned box, grown by `margin` on each side.
+    public func contains(_ point: CGPoint, margin: Double = 0) -> Bool {
+        let rect = TextRenderer.rect(of: self)
+        let radians = -angle * .pi / 180
+        let dx = point.x - rect.midX, dy = point.y - rect.midY
+        let local = CGPoint(x: rect.midX + dx * cos(radians) - dy * sin(radians), y: rect.midY + dx * sin(radians) + dy * cos(radians))
+        return rect.insetBy(dx: -margin, dy: -margin).contains(local)
+    }
+
+    /// Moves the box so its point at `unit` lands where it was on `before`, after a change of size.
+    public mutating func keep(_ unit: CGPoint, of before: TextBox) {
+        let target = before.point(at: unit)
+        let now = point(at: unit)
+        x += target.x - now.x
+        y += target.y - now.y
+    }
+
+    /// Scales font size and width like Figma's scale tool, keeping the point at `unit` (usually the opposite corner) in place.
+    public mutating func scale(by factor: Double, keeping unit: CGPoint) {
+        let before = self
+        size = min(max((size * factor * 10).rounded() / 10, TextBox.sizeRange.lowerBound), TextBox.sizeRange.upperBound)
+        let applied = size / before.size
+        width = width.map { max(($0 * applied).rounded(), 8) }
+        keep(unit, of: before)
     }
 }
 
