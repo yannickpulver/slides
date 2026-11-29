@@ -92,6 +92,26 @@ final class EditorModel {
     }
 
     func rename(_ name: String) { edit("name") { $0.name = name } }
+
+    /// A new project's name, until the user or a geotagged photo names it.
+    static func defaultName(on date: Date = .now) -> String {
+        "Project \(date.formatted(.dateTime.day(.twoDigits).month(.twoDigits).year()))"
+    }
+
+    /// "Project" and a date, in whatever date style the Mac uses.
+    var hasDefaultName: Bool {
+        project.name.hasPrefix("Project ") && !project.name.dropFirst(8).contains { $0.isLetter }
+    }
+
+    /// Names a project that still has its default name after the first imported file with a GPS position.
+    private func nameAfterPlace(of media: [Media]) async {
+        guard hasDefaultName else { return }
+        for item in media {
+            guard let place = await PlaceName.of(mediaURL(item.file)) else { continue }
+            if hasDefaultName { rename(place) }
+            return
+        }
+    }
     func setFormat(_ format: Format) { edit { $0.format = format } }
     func chooseLayout(_ layout: Layout, columns: Int = 1, span: Int = 1) { editSlide { $0.choose(layout, columns: columns, span: span) } }
     func setColor(_ color: RGB) { editSlide(nil, "color") { $0.style.color = color } }
@@ -359,6 +379,7 @@ final class EditorModel {
         defer { importing -= 1 }
         let media = await Self.importFiles(files, library: library, project: url)
         for item in media { await MediaCache.shared.preload(mediaURL(item.file)) }
+        Task { await nameAfterPlace(of: media) }
         return media
     }
 

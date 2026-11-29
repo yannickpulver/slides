@@ -51,8 +51,7 @@ final class AppModel {
 
     func newProject() {
         close()
-        let name = "Project \(Date.now.formatted(.dateTime.day(.twoDigits).month(.twoDigits).year()))"
-        guard let (project, url) = try? library.create(name: name) else { return }
+        guard let (project, url) = try? library.create(name: EditorModel.defaultName()) else { return }
         editor = EditorModel(project: project, url: url, library: library)
         refresh()
     }
