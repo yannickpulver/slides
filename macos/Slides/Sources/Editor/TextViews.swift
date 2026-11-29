@@ -41,11 +41,12 @@ struct FreeItemsOverlay: View {
     let layout: SlideLayout
     let scale: Double
 
-    @State var dragStart: CGPoint?
     @State var guides: [Guide] = []
     @State private var newBox: CGRect?
     /// The text box a drag moves: the clicked one, or its copy on ⌥-drag.
     @State private var dragID: TextBox.ID?
+    /// The text box as it was when a drag, resize, scale or turn started.
+    @State private var textStart: TextBox?
     /// The photo as it was when a drag, resize or turn started.
     @State var photoStart: FreePhoto?
 
@@ -119,53 +120,109 @@ struct FreeItemsOverlay: View {
         let rect = TextRenderer.rect(of: box).scaled(scale)
         let selected = editor.selectedTextID == box.id
         HoverFrame(selected: selected)
-            .placed(at: rect)
+            .placed(at: rect, angle: box.angle)
             .gesture(
-                DragGesture(minimumDistance: 0)
+                DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
                     .onChanged { value in
-                        if dragStart == nil {
-                            editor.selectText(box.id)
-                            dragStart = CGPoint(x: box.x, y: box.y)
-                        }
-                        guard let start = dragStart, hypot(value.translation.width, value.translation.height) > 2 else { return }
+                        let start = begin(box)
+                        guard hypot(value.translation.width, value.translation.height) > 2 else { return }
                         // ⌥-drag leaves the box in place and drags a copy, like in Figma.
                         let id = dragID ?? (NSEvent.modifierFlags.contains(.option) ? editor.insertCopy(of: box, key: "move") : box.id)
                         dragID = id
-                        let moved = snapped(TextRenderer.size(of: box), to: CGPoint(
+                        let moved = snapped(TextRenderer.size(of: start), to: CGPoint(
                             x: (start.x + value.translation.width / scale).rounded(),
                             y: (start.y + value.translation.height / scale).rounded()
                         ))
                         editor.updateText(id, "move") { $0.x = moved.x; $0.y = moved.y }
                     }
-                    .onEnded { _ in
-                        dragStart = nil
-                        dragID = nil
-                        guides = []
-                    }
+                    .onEnded { _ in endText() }
             )
             .simultaneousGesture(TapGesture(count: 2).onEnded { editor.editText(box.id) })
+            .modifier(RotateGestures(enabled: true, onChange: { degrees in
+                let start = begin(box)
+                let angle = Self.normalized(start.angle + degrees)
+                editor.updateText(box.id, "angle") { $0.angle = angle }
+            }, onEnd: endText))
             .contextMenu { arrangeMenu(box.id) { editor.removeText(box.id) } }
         if selected {
-            WidthHandle(rect: rect, edge: .leading) { dx in
-                resize(box, leading: dx)
-            } onEnd: {
-                dragStart = nil
+            ForEach(0..<4, id: \.self) { index in
+                RotateZone(point: box.corners[index].scaled(scale), direction: Self.corners[index], angle: box.angle, corner: index) { value in
+                    rotate(box, from: value.startLocation, to: value.location)
+                } onEnd: {
+                    endText()
+                }
             }
-            WidthHandle(rect: rect, edge: .trailing) { dx in
-                resize(box, trailing: dx)
-            } onEnd: {
-                dragStart = nil
+            ForEach([-0.5, 0.5], id: \.self) { side in
+                WidthHandle(point: box.point(at: CGPoint(x: side, y: 0)).scaled(scale), edge: side < 0 ? .leading : .trailing) { translation in
+                    resize(box, side: side, by: translation)
+                } onEnd: {
+                    endText()
+                }
+            }
+            ForEach(0..<4, id: \.self) { index in
+                CornerHandle(point: box.corners[index].scaled(scale), index: index) { value in
+                    scale(box, corner: index, by: value.translation)
+                } onEnd: {
+                    endText()
+                }
             }
         }
     }
 
-    /// Dragging a side handle fixes the width, so the text wraps.
-    private func resize(_ box: TextBox, leading dx: Double = 0, trailing: Double = 0) {
-        let start = dragStart ?? CGPoint(x: box.x, y: box.width ?? TextRenderer.size(of: box).width)
-        if dragStart == nil { dragStart = start }
-        let width = max(start.y - dx / scale + trailing / scale, 8).rounded()
-        let x = start.x + (start.y - width) * (dx != 0 ? 1 : 0)
-        editor.updateText(box.id, "width") { $0.width = width; $0.x = x }
+    /// Corners in parts of the box size from its middle: top left, top right, bottom right, bottom left.
+    private static let corners = [CGPoint(x: -0.5, y: -0.5), CGPoint(x: 0.5, y: -0.5), CGPoint(x: 0.5, y: 0.5), CGPoint(x: -0.5, y: 0.5)]
+
+    /// Selects the box and remembers how it was when the gesture started.
+    private func begin(_ box: TextBox) -> TextBox {
+        if let textStart { return textStart }
+        editor.selectText(box.id)
+        textStart = box
+        return box
+    }
+
+    private func endText() {
+        textStart = nil
+        dragID = nil
+        guides = []
+    }
+
+    /// Dragging a side handle fixes the width, so the text wraps. The other side stays put.
+    private func resize(_ box: TextBox, side: Double, by translation: CGSize) {
+        let start = begin(box)
+        let radians = start.angle * .pi / 180
+        // The drag along the box's own x axis, for turned text.
+        let along = (translation.width * cos(radians) + translation.height * sin(radians)) / scale
+        var resized = start
+        resized.width = max((start.width ?? TextRenderer.size(of: start).width) + along * (side < 0 ? -1 : 1), 8).rounded()
+        resized.keep(CGPoint(x: -side, y: -0.5), of: start)
+        editor.updateText(box.id, "width") { $0.width = resized.width; $0.x = resized.x; $0.y = resized.y }
+    }
+
+    /// Dragging a corner scales the text like Figma's scale tool: font size and width grow together, the opposite corner stays put.
+    private func scale(_ box: TextBox, corner index: Int, by translation: CGSize) {
+        let start = begin(box)
+        let opposite = Self.corners[(index + 2) % 4]
+        let anchor = start.point(at: opposite)
+        let corner = start.point(at: Self.corners[index])
+        let pointer = CGPoint(x: corner.x + translation.width / scale, y: corner.y + translation.height / scale)
+        // How far the pointer got along the diagonal.
+        let diagonal = CGPoint(x: corner.x - anchor.x, y: corner.y - anchor.y)
+        let length = diagonal.x * diagonal.x + diagonal.y * diagonal.y
+        guard length > 1 else { return }
+        let factor = max(((pointer.x - anchor.x) * diagonal.x + (pointer.y - anchor.y) * diagonal.y) / length, 0.01)
+        var scaled = start
+        scaled.scale(by: factor, keeping: opposite)
+        editor.updateText(box.id, "scale") { $0.size = scaled.size; $0.width = scaled.width; $0.x = scaled.x; $0.y = scaled.y }
+    }
+
+    /// Turns the box by the angle the pointer swept around its middle. ⇧ snaps to 15°.
+    private func rotate(_ box: TextBox, from startLocation: CGPoint, to location: CGPoint) {
+        let start = begin(box)
+        let rect = TextRenderer.rect(of: start).scaled(scale)
+        let swept = atan2(location.y - rect.midY, location.x - rect.midX) - atan2(startLocation.y - rect.midY, startLocation.x - rect.midX)
+        var angle = Self.normalized(start.angle + swept * 180 / .pi)
+        if NSEvent.modifierFlags.contains(.shift) { angle = Self.normalized((angle / 15).rounded() * 15) }
+        editor.updateText(box.id, "angle") { $0.angle = angle }
     }
 
     // MARK: - Editing
@@ -178,10 +235,10 @@ struct FreeItemsOverlay: View {
         } onEnd: {
             editor.endTextEditing()
         }
-        .placed(at: rect)
+        .placed(at: rect, angle: box.angle)
         Rectangle()
             .strokeBorder(Color.accentColor, lineWidth: 1)
-            .placed(at: rect)
+            .placed(at: rect, angle: box.angle)
             .allowsHitTesting(false)
     }
 
@@ -245,9 +302,10 @@ struct HoverFrame: View {
 
 /// White square on the middle of a side; dragging it sets the box width.
 private struct WidthHandle: View {
-    let rect: CGRect
+    let point: CGPoint
     let edge: HorizontalEdge
-    let onDrag: (Double) -> Void
+    /// Receives the drag since it started, in the overlay's points.
+    let onDrag: (CGSize) -> Void
     let onEnd: () -> Void
 
     var body: some View {
@@ -258,12 +316,41 @@ private struct WidthHandle: View {
             .padding(6)
             .contentShape(Rectangle())
             .gesture(
-                DragGesture(minimumDistance: 1)
-                    .onChanged { onDrag($0.translation.width) }
+                DragGesture(minimumDistance: 1, coordinateSpace: .named(FreeItemsOverlay.space))
+                    .onChanged { onDrag($0.translation) }
                     .onEnded { _ in onEnd() }
             )
             .pointerStyle(.frameResize(position: edge == .leading ? .leading : .trailing))
-            .offset(x: (edge == .leading ? rect.minX : rect.maxX) - 10, y: rect.midY - 10)
+            .offset(x: point.x - 10, y: point.y - 10)
+    }
+}
+
+/// Invisible spot just outside a corner of the selected text; dragging it turns the text, like in Figma.
+private struct RotateZone: View {
+    let point: CGPoint
+    /// The corner in parts of the box size from its middle, pointing outward.
+    let direction: CGPoint
+    let angle: Double
+    /// 0 top left, 1 top right, 2 bottom right, 3 bottom left: picks the cursor's arrows.
+    let corner: Int
+    let onDrag: (DragGesture.Value) -> Void
+    let onEnd: () -> Void
+
+    var body: some View {
+        let radians = angle * .pi / 180
+        let dx = direction.x * cos(radians) - direction.y * sin(radians)
+        let dy = direction.x * sin(radians) + direction.y * cos(radians)
+        let length = max(hypot(dx, dy), 0.001)
+        Color.clear
+            .frame(width: 20, height: 20)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .named(FreeItemsOverlay.space))
+                    .onChanged(onDrag)
+                    .onEnded { _ in onEnd() }
+            )
+            .pointerStyle(.image(Image(nsImage: RotateCursor.image(Double(corner - 1) * 90 + angle)), hotSpot: .center))
+            .offset(x: point.x + dx / length * 12 - 10, y: point.y + dy / length * 12 - 10)
     }
 }
 
@@ -366,6 +453,63 @@ struct InlineTextEditor: NSViewRepresentable {
             // Auto width: the widest line plus a hair, so rounding never wraps it.
             let width = (box.width ?? size.width + 2) * scale
             view.textContainer?.containerSize = CGSize(width: width, height: .greatestFiniteMagnitude)
+        }
+    }
+}
+
+/// Curved double arrow around a corner, like Figma's rotate cursor. It turns with the corner and the text.
+@MainActor
+enum RotateCursor {
+    private static var cache: [Int: NSImage] = [:]
+
+    /// The cursor for the top-right corner turned clockwise by `degrees`, in 5° steps.
+    static func image(_ degrees: Double) -> NSImage {
+        let step = (Int((degrees / 5).rounded()) * 5 % 360 + 360) % 360
+        if let image = cache[step] { return image }
+        let image = draw(Double(step))
+        cache[step] = image
+        return image
+    }
+
+    private static func draw(_ degrees: Double) -> NSImage {
+        NSImage(size: NSSize(width: 28, height: 28), flipped: true) { _ in
+            let transform = NSAffineTransform()
+            transform.translateX(by: 14, yBy: 14)
+            transform.rotate(byDegrees: degrees)
+            transform.translateX(by: -14, yBy: -14)
+            transform.concat()
+            let center = CGPoint(x: 10, y: 18), radius = 9.0
+            let start = -105.0, end = 15.0
+            let arc = NSBezierPath()
+            arc.appendArc(withCenter: center, radius: radius, startAngle: start, endAngle: end, clockwise: false)
+            func head(at degrees: Double, forward: Bool) -> NSBezierPath {
+                let angle = degrees * .pi / 180
+                let point = CGPoint(x: center.x + radius * cos(angle), y: center.y + radius * sin(angle))
+                let sign = forward ? 1.0 : -1.0
+                let tangent = CGPoint(x: -sin(angle) * sign, y: cos(angle) * sign)
+                let normal = CGPoint(x: cos(angle), y: sin(angle))
+                let path = NSBezierPath()
+                path.move(to: CGPoint(x: point.x + tangent.x * 4.5, y: point.y + tangent.y * 4.5))
+                path.line(to: CGPoint(x: point.x - tangent.x * 0.5 + normal.x * 4, y: point.y - tangent.y * 0.5 + normal.y * 4))
+                path.line(to: CGPoint(x: point.x - tangent.x * 0.5 - normal.x * 4, y: point.y - tangent.y * 0.5 - normal.y * 4))
+                path.close()
+                return path
+            }
+            let heads = [head(at: start, forward: false), head(at: end, forward: true)]
+            NSColor.white.set()
+            arc.lineWidth = 4.5
+            arc.stroke()
+            for path in heads {
+                path.lineWidth = 3
+                path.lineJoinStyle = .round
+                path.stroke()
+                path.fill()
+            }
+            NSColor.black.set()
+            arc.lineWidth = 1.5
+            arc.stroke()
+            heads.forEach { $0.fill() }
+            return true
         }
     }
 }

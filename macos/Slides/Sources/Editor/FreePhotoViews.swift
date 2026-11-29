@@ -89,8 +89,8 @@ extension FreeItemsOverlay {
     }
 }
 
-/// White square on a corner of the selected free photo; dragging it resizes the photo.
-private struct CornerHandle: View {
+/// White square on a corner of the selected free photo or text; dragging it resizes it.
+struct CornerHandle: View {
     let point: CGPoint
     /// 0 top left, 1 top right, 2 bottom right, 3 bottom left.
     let index: Int

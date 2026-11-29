@@ -113,6 +113,9 @@ private struct TextCard: View {
                     style { $0.letterSpacing = value ?? 0 }
                 }
             }
+            AngleSlider(label: "Rotate", value: box.angle, limit: 180) { angle in
+                editor.updateText(box.id, "angle") { $0.angle = angle }
+            }
         }
     }
 }

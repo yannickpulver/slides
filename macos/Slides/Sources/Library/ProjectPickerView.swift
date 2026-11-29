@@ -38,6 +38,7 @@ struct ProjectPickerView: View {
                         ProjectCard(
                             project: project,
                             onOpen: { app.open(project) },
+                            onCopy: { if let first = project.slides.first { app.copy(first.id, of: project) } },
                             onDelete: { app.delete(project) },
                             onReveal: { app.revealInFinder(project) }
                         )
@@ -112,6 +113,8 @@ struct ProjectPickerView: View {
 private struct ProjectCard: View {
     let project: ProjectSummary
     let onOpen: () -> Void
+    /// Copies the cover: the first slide.
+    let onCopy: () -> Void
     let onDelete: () -> Void
     let onReveal: () -> Void
 
@@ -139,6 +142,7 @@ private struct ProjectCard: View {
         .onHover { hovering = $0 }
         .contextMenu {
             Button("Open", action: onOpen)
+            Button("Copy First Slide", action: onCopy)
             Button("Show in Finder", action: onReveal)
             Divider()
             Button("Move to Trash", role: .destructive, action: onDelete)

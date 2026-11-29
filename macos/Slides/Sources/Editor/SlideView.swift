@@ -51,7 +51,7 @@ struct SlideView: View {
                 let point = CGPoint(x: value.location.x / scale, y: value.location.y / scale)
                 let hit = slide.freeItems.contains { item in
                     switch item {
-                    case .text(let box): TextRenderer.rect(of: box).insetBy(dx: -6 / scale, dy: -6 / scale).contains(point)
+                    case .text(let box): box.contains(point, margin: 6 / scale)
                     case .photo(let photo): photo.contains(point)
                     }
                 }
@@ -88,6 +88,12 @@ extension View {
 extension CGRect {
     func scaled(_ factor: Double) -> CGRect {
         CGRect(x: minX * factor, y: minY * factor, width: width * factor, height: height * factor)
+    }
+}
+
+extension CGPoint {
+    func scaled(_ factor: Double) -> CGPoint {
+        CGPoint(x: x * factor, y: y * factor)
     }
 }
 

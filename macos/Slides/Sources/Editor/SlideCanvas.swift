@@ -16,6 +16,10 @@ struct SlideCanvas: View {
             ))
             SlideView(slide: slide, format: format, editor: editor, mediaURL: editor.mediaURL)
                 .frame(width: format.width * Double(slide.span) * scale, height: format.height * scale)
+                .contextMenu {
+                    Button("Copy") { editor.copySlide(slide.id) }
+                    Button("Duplicate Slide") { editor.duplicateSlide(slide.id) }
+                }
                 .shadow(color: .black.opacity(0.3), radius: 12, y: 4)
                 .id(slide.id)
                 .position(x: proxy.size.width / 2, y: proxy.size.height / 2)

@@ -157,6 +157,12 @@ final class EditorModel {
         select(id)
     }
 
+    /// Puts the slide on the clipboard as PNG, see `SlideClipboard`.
+    func copySlide(_ id: Slide.ID) {
+        let library = library, url = url
+        SlideClipboard.copy(id, of: project) { library.mediaURL($0, in: url) }
+    }
+
     func duplicateSlide(_ id: Slide.ID) {
         var copy: Slide.ID?
         edit { copy = $0.duplicateSlide(id) }
@@ -187,6 +193,7 @@ final class EditorModel {
         box.x = point.x
         box.y = point.y
         box.width = width
+        box.angle = 0
         if textStyle == nil, let slide = project.slides.first(where: { $0.id == slideID }) {
             // White on dark backgrounds until a color is picked.
             let color = slide.style.color
