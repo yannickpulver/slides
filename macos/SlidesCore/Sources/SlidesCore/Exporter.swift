@@ -10,20 +10,25 @@ import UniformTypeIdentifiers
 public struct Exporter: Sendable {
     public let project: Project
     public let mediaURL: @Sendable (String) -> URL
+    /// Export scale. With `minScale` it's the largest one a slide gets.
     public let scale: Int
+    /// When set, each slide exports at the largest scale up to `scale` that doesn't enlarge its photos and videos,
+    /// but at least at this one.
+    public let minScale: Int?
     public let sharpening: Sharpening
 
-    public init(project: Project, scale: Int, sharpening: Sharpening = .standard, mediaURL: @escaping @Sendable (String) -> URL) {
+    public init(project: Project, scale: Int, minScale: Int? = nil, sharpening: Sharpening = .standard, mediaURL: @escaping @Sendable (String) -> URL) {
         self.project = project
         self.scale = scale
+        self.minScale = minScale
         self.sharpening = sharpening
         self.mediaURL = mediaURL
     }
 
-    /// File names in export order, one per frame.
+    /// File names in export order, one per frame. Sizes that follow the media get no `@2x` suffix.
     public func fileNames() -> [String] {
         let digits = String(project.frameCount).count
-        let suffix = scale > 1 ? "@\(scale)x" : ""
+        let suffix = scale > 1 && minScale == nil ? "@\(scale)x" : ""
         var names: [String] = []
         for slide in project.slides {
             let id = slide.id.uuidString.prefix(8).lowercased()
@@ -47,13 +52,14 @@ public struct Exporter: Sendable {
         for slide in project.slides {
             try Task.checkCancellation()
             let layout = SlideLayout(slide: slide, format: project.format)
-            let images = await loadImages(for: layout)
-            let background = loadBackground(for: layout)
+            let slideScale = await scale(for: layout)
+            let images = await loadImages(for: layout, scale: slideScale)
+            let background = loadBackground(for: layout, scale: slideScale)
 
             for part in 0..<slide.span {
                 let url = folder.appending(path: names[written.count])
                 let done = Double(written.count)
-                let renderer = SlideRenderer(layout: layout, scale: Double(scale), images: images, background: background)
+                let renderer = SlideRenderer(layout: layout, scale: slideScale, images: images, background: background)
                 if slide.hasVideo {
                     try await VideoExporter(renderer: renderer, part: part, mediaURL: mediaURL).export(to: url) { fraction in
                         progress((done + fraction) / total)
@@ -76,31 +82,54 @@ public struct Exporter: Sendable {
     @concurrent
     public func render(slideAt index: Int) async -> [CGImage] {
         let layout = SlideLayout(slide: project.slides[index], format: project.format)
-        let images = await loadImages(for: layout)
-        let background = loadBackground(for: layout)
+        let slideScale = await scale(for: layout)
+        let images = await loadImages(for: layout, scale: slideScale)
+        let background = loadBackground(for: layout, scale: slideScale)
         let renderer = SlideRenderer(
             layout: layout,
-            scale: Double(scale),
+            scale: slideScale,
             images: images,
             background: background
         )
         return (0..<layout.slide.span).compactMap { renderer.render(part: $0) }
     }
 
+    /// `scale`, or with `minScale` the largest scale up to `scale` at which no photo or video is drawn larger than its file.
+    func scale(for layout: SlideLayout) async -> Double {
+        guard let minScale else { return Double(scale) }
+        var fitting = Double(scale)
+        for (index, media) in layout.slide.slots.enumerated() {
+            guard let media, index < layout.slots.count, let size = await MediaLoader.pixelSize(at: mediaURL(media.file)) else { continue }
+            fitting = min(fitting, Self.fullScale(of: layout.mediaRect(slot: index, mediaSize: size, crop: media.crop), mediaSize: size))
+        }
+        for photo in layout.slide.freePhotos {
+            guard let size = MediaLoader.imageSize(at: mediaURL(photo.file)) else { continue }
+            fitting = min(fitting, Self.fullScale(of: CGRect(x: 0, y: 0, width: photo.width, height: photo.height), mediaSize: size))
+        }
+        // Steps of 1/64 keep the pixel size whole: every format side (576, 768, 1024) is a multiple of 64.
+        return max(Double(minScale), (fitting * 64).rounded(.down) / 64)
+    }
+
+    /// Scale at which `rect` shows the file pixel for pixel.
+    private static func fullScale(of rect: CGRect, mediaSize: CGSize) -> Double {
+        let drawn = max(rect.width, rect.height)
+        return drawn > 0 ? max(mediaSize.width, mediaSize.height) / drawn : .infinity
+    }
+
     /// Photos decoded as large as they're drawn and sharpened if shrunk, plus video posters so a video slide has pixels before its first frame.
-    private func loadImages(for layout: SlideLayout) async -> [String: CGImage] {
+    private func loadImages(for layout: SlideLayout, scale: Double) async -> [String: CGImage] {
         // Long side each file is drawn at, .max = full size. A file in two slots takes the larger.
         var sizes: [String: Int] = [:]
         for (index, media) in layout.slide.slots.enumerated() {
             guard let media, index < layout.slots.count else { continue }
             let size = MediaLoader.imageSize(at: mediaURL(media.file)).flatMap { mediaSize in
-                drawnLongSide(layout.mediaRect(slot: index, mediaSize: mediaSize, crop: media.crop), mediaSize: mediaSize)
+                drawnLongSide(layout.mediaRect(slot: index, mediaSize: mediaSize, crop: media.crop), mediaSize: mediaSize, scale: scale)
             }
             sizes[media.file] = max(sizes[media.file] ?? 0, size ?? .max)
         }
         for photo in layout.slide.freePhotos {
             let size = MediaLoader.imageSize(at: mediaURL(photo.file)).flatMap { mediaSize in
-                drawnLongSide(CGRect(x: 0, y: 0, width: photo.width, height: photo.height), mediaSize: mediaSize)
+                drawnLongSide(CGRect(x: 0, y: 0, width: photo.width, height: photo.height), mediaSize: mediaSize, scale: scale)
             }
             sizes[photo.file] = max(sizes[photo.file] ?? 0, size ?? .max)
         }
@@ -118,16 +147,16 @@ public struct Exporter: Sendable {
         return images
     }
 
-    private func loadBackground(for layout: SlideLayout) -> CGImage? {
+    private func loadBackground(for layout: SlideLayout, scale: Double) -> CGImage? {
         guard let file = layout.slide.style.backgroundImage else { return nil }
         let url = mediaURL(file)
-        let size = MediaLoader.imageSize(at: url).flatMap { drawnLongSide(layout.backgroundRect(imageSize: $0), mediaSize: $0) }
+        let size = MediaLoader.imageSize(at: url).flatMap { drawnLongSide(layout.backgroundRect(imageSize: $0), mediaSize: $0, scale: scale) }
         return MediaLoader.image(at: url, maxPixelSize: size)
     }
 
     /// Pixels on the long side of `rect` at the export scale, or nil when that's the full photo anyway.
-    private func drawnLongSide(_ rect: CGRect, mediaSize: CGSize) -> Int? {
-        let drawn = Int((max(rect.width, rect.height) * Double(scale)).rounded(.up))
+    private func drawnLongSide(_ rect: CGRect, mediaSize: CGSize, scale: Double) -> Int? {
+        let drawn = Int((max(rect.width, rect.height) * scale).rounded(.up))
         return drawn < Int(max(mediaSize.width, mediaSize.height)) ? drawn : nil
     }
 

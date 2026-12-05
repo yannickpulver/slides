@@ -77,7 +77,7 @@ struct SlidesTools {
         ], readOnly: true),
         tool("export", "Exports all slides into a folder: PNG per frame, MP4 for slides with video. Returns the files.", [
             "folder": string("Absolute folder path. Created if missing."),
-            "size": enumeration(["instagram", "large"], "instagram: 2x (1536 × 2048 for 3:4, default). large: 3x."),
+            "size": enumeration(["instagram", "small"], "instagram (default): as large as the photos allow, from 2x up to 4x (3072 × 4096 for 3:4, the largest Instagram keeps); photos are never enlarged past 2x. small: always 2x (1536 × 2048)."),
             "sharpening": enumeration(Sharpening.allCases.map(\.rawValue), "Output sharpening for photos exported smaller than their file. Default: the one picked in the app (standard unless changed)."),
         ], required: ["folder"]),
         tool("add_text", "Adds a text box on top of a slide. Without x or y it's centered on the first frame. Without width it grows with the text; with width it wraps.", textProperties.merging(["slide": slideArg]) { a, _ in a }, required: ["text"]),
@@ -290,7 +290,7 @@ struct SlidesTools {
             guard let path = args.string("folder"), path.hasPrefix("/") else { throw ToolError("folder must be an absolute path.") }
             let folder = URL(filePath: path, directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let size: EditorModel.ExportSize = args.string("size") == "large" ? .large : .instagram
+            let size: EditorModel.ExportSize = args.string("size") == "small" ? .small : .instagram
             let sharpening = args.string("sharpening").flatMap(Sharpening.init(rawValue:))
             let urls = try await editor.exportFiles(to: folder, size: size, sharpening: sharpening)
             return json(urls.map(\.path))

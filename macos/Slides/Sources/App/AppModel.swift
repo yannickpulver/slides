@@ -117,7 +117,8 @@ enum SlideClipboard {
     @MainActor
     static func copy(_ slide: Slide.ID, of project: Project, mediaURL: @escaping @Sendable (String) -> URL) {
         guard let index = project.slides.firstIndex(where: { $0.id == slide }) else { return }
-        let exporter = Exporter(project: project, scale: EditorModel.ExportSize.instagram.rawValue, mediaURL: mediaURL)
+        let size = EditorModel.ExportSize.instagram
+        let exporter = Exporter(project: project, scale: size.rawValue, minScale: size.minScale, mediaURL: mediaURL)
         Task {
             let items = await exporter.render(slideAt: index).compactMap { image -> NSPasteboardItem? in
                 guard let png = Exporter.pngData(image) else { return nil }

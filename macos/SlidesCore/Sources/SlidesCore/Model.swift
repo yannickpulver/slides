@@ -16,8 +16,8 @@ public struct Project: Codable, Equatable, Sendable, Identifiable {
     public var frameCount: Int { slides.reduce(0) { $0 + $1.span } }
 }
 
-/// Size of one frame at 1x. Exports run at 2x or more: 2x of 3:4 is 1536 × 2048,
-/// the largest photo Instagram keeps.
+/// Size of one frame at 1x. Exports run at 2x to 4x: 4x of 3:4 is 3072 × 4096,
+/// the largest photo Instagram keeps (4096 px long side).
 public enum Format: String, Codable, CaseIterable, Sendable {
     case portrait4x3
     case portrait16x9

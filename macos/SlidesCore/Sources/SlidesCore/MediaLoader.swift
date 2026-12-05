@@ -59,6 +59,16 @@ public enum MediaLoader {
         return rawContext.createCGImage(output, from: output.extent.integral, format: .RGBA8, colorSpace: space)
     }
 
+    /// Pixel size of a photo or video, upright.
+    public static func pixelSize(at url: URL) async -> CGSize? {
+        guard kind(of: url) == .video else { return imageSize(at: url) }
+        guard let track = try? await AVURLAsset(url: url).loadTracks(withMediaType: .video).first,
+              let (size, transform) = try? await track.load(.naturalSize, .preferredTransform)
+        else { return nil }
+        let turned = size.applying(transform)
+        return CGSize(width: abs(turned.width), height: abs(turned.height))
+    }
+
     /// First frame of a video, upright.
     public static func videoPoster(at url: URL, maxPixelSize: Int? = nil) async -> CGImage? {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
