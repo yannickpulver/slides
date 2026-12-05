@@ -226,6 +226,58 @@ struct ExportTests {
         let top = frame.pixel(x: 768, y: 500)
         #expect(top.g > 150 && top.r < 60)
     }
+
+    @Test(arguments: [
+        (4000, 5333, 3072, 4096),  // larger than 4x: capped
+        (2400, 3200, 2400, 3200),  // between: pixel for pixel
+        (600, 800, 1536, 2048),    // smaller than 2x: 2x
+    ])
+    func sizeFollowsPhoto(photo: (Int, Int, Int, Int)) async throws {
+        let folder = Fixtures.tempFolder()
+        let file = Fixtures.writePNG(Fixtures.image(width: photo.0, height: photo.1, color: .black), named: "p.png", in: folder)
+        var project = Project(name: "Test")
+        project.slides[0].place([Media(file: file.lastPathComponent, kind: .image)], at: nil)
+
+        let exporter = Exporter(project: project, scale: 4, minScale: 2) { folder.appending(path: $0) }
+        let urls = try await exporter.export(to: Fixtures.tempFolder()) { _ in }
+        let image = try #require(MediaLoader.image(at: urls[0]))
+        #expect(image.width == photo.2 && image.height == photo.3)
+        #expect(!urls[0].lastPathComponent.contains("@"))
+    }
+
+    @Test func zoomedPhotoNeedsMorePixels() async throws {
+        let folder = Fixtures.tempFolder()
+        let file = Fixtures.writePNG(Fixtures.image(width: 3072, height: 4096, color: .black), named: "p.png", in: folder)
+        var project = Project(name: "Test")
+        project.slides[0].place([Media(file: file.lastPathComponent, kind: .image, crop: Crop(zoom: 2))], at: nil)
+
+        // Zoomed 2×, the 3072 px photo covers the frame at 2× pixel for pixel.
+        let images = await Exporter(project: project, scale: 4, minScale: 1) { folder.appending(path: $0) }.render(slideAt: 0)
+        #expect(images.first?.width == 1536)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func videoSizeFollowsClip() async throws {
+        let folder = Fixtures.tempFolder()
+        let clip = try await Fixtures.video(seconds: 1, width: 1200, height: 1600, in: folder)
+        var project = Project(name: "Test")
+        project.slides[0].place([Media(file: clip.lastPathComponent, kind: .video)], at: nil)
+
+        let urls = try await Exporter(project: project, scale: 4, minScale: 1) { folder.appending(path: $0) }.export(to: Fixtures.tempFolder()) { _ in }
+        let track = try #require(try await AVURLAsset(url: urls[0]).loadTracks(withMediaType: .video).first)
+        #expect(try await track.load(.naturalSize) == CGSize(width: 1200, height: 1600))
+    }
+
+    @Test(.timeLimit(.minutes(1))) func exportWritesVideoAtInstagramSize() async throws {
+        let folder = Fixtures.tempFolder()
+        let clip = try await Fixtures.video(seconds: 1, in: folder)
+        var project = Project(name: "Test")
+        project.slides[0].place([Media(file: clip.lastPathComponent, kind: .video)], at: nil)
+
+        // Scale 4 of 3:4 is 3072 × 4096, Instagram's largest photo size.
+        let urls = try await Exporter(project: project, scale: 4) { folder.appending(path: $0) }.export(to: Fixtures.tempFolder()) { _ in }
+        let track = try #require(try await AVURLAsset(url: urls[0]).loadTracks(withMediaType: .video).first)
+        #expect(try await track.load(.naturalSize) == CGSize(width: 3072, height: 4096))
+    }
 }
 
 struct LibraryTests {

@@ -447,22 +447,32 @@ final class EditorModel {
 
     // MARK: - Export
 
-    /// Export sizes: Instagram keeps photos up to 2× (1536 × 2048 for 3:4).
+    /// Export sizes. Instagram keeps photos up to 4096 px on the long side, so up to 4× (3072 × 4096 for 3:4).
+    /// It follows the photos: a slide only gets as large as its photos and videos are, but at least 2×.
     enum ExportSize: Int, CaseIterable {
-        case instagram = 2
-        case large = 3
+        case instagram = 4
+        case small = 2
 
         var name: String {
             switch self {
             case .instagram: "Instagram"
-            case .large: "Large"
+            case .small: "Small"
+            }
+        }
+
+        /// Smallest scale a slide gets when the size follows its media; nil = always `rawValue`.
+        var minScale: Int? {
+            switch self {
+            case .instagram: 2
+            case .small: nil
             }
         }
     }
 
     func pixelSize(_ size: ExportSize) -> String {
         let scale = Double(size.rawValue)
-        return "\(String(Int(project.format.width * scale))) × \(String(Int(project.format.height * scale))) px"
+        let pixels = "\(String(Int(project.format.width * scale))) × \(String(Int(project.format.height * scale))) px"
+        return size.minScale == nil ? pixels : "up to \(pixels)"
     }
 
     func exportWithPanel() {
@@ -490,7 +500,7 @@ final class EditorModel {
         defer { exportProgress = nil }
         let library = library
         let projectURL = url
-        let exporter = Exporter(project: project, scale: size.rawValue, sharpening: sharpening ?? exportSharpening) { library.mediaURL($0, in: projectURL) }
+        let exporter = Exporter(project: project, scale: size.rawValue, minScale: size.minScale, sharpening: sharpening ?? exportSharpening) { library.mediaURL($0, in: projectURL) }
         do {
             return try await exporter.export(to: folder) { fraction in
                 Task { @MainActor in

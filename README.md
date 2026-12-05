@@ -23,7 +23,7 @@ Slides updates itself through Sparkle. It needs macOS 26 or later.
 - Free photos anywhere on a slide, shown whole: move, resize from the corners, rotate, add a photo frame; stack them with the text (⌥⌘[ / ⌥⌘])
 - Start screen as a grid of covers or as a filmstrip: one row per project with all its slides; click a slide to open the project there
 - Right-click any slide (canvas, filmstrip, start screen) to copy it as PNG
-- Export as PNG (1x, 2x, 3x) or MP4 with the audio of the first video
+- Export as PNG or MP4: Instagram (as large as the photos allow, up to 3072 × 4096 for 3:4, at least 2x) or Small (2x) with the audio of the first video
 - Exported files are dated one second apart, so apps keep the order
 - Output sharpening (off, low, standard, high) for photos exported smaller than their file
 
