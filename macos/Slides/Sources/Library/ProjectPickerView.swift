@@ -7,6 +7,7 @@ struct ProjectPickerView: View {
     @State private var query = ""
     @State private var sort = Sort.recent
     @AppStorage("projectsView") private var viewMode = ViewMode.grid
+    @AppStorage("showGridPreview") private var showGrid = false
 
     enum ViewMode: String {
         case grid
@@ -30,35 +31,18 @@ struct ProjectPickerView: View {
     }
 
     var body: some View {
+        let posted = filtered.filter { app.postedIDs.contains($0.id) }
         ScrollView {
-            switch viewMode {
-            case .grid:
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 180, maximum: 240), spacing: 28, alignment: .top)], alignment: .leading, spacing: 28) {
-                    ForEach(filtered) { project in
-                        ProjectCard(
-                            project: project,
-                            onOpen: { app.open(project) },
-                            onCopy: { if let first = project.slides.first { app.copy(first.id, of: project) } },
-                            onDelete: { app.delete(project) },
-                            onReveal: { app.revealInFinder(project) }
-                        )
-                    }
+            VStack(alignment: .leading, spacing: 0) {
+                projectList(filtered.filter { !app.postedIDs.contains($0.id) })
+                if !posted.isEmpty {
+                    Text("Posted")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 28)
+                        .padding(.top, 12)
+                    projectList(posted)
                 }
-                .padding(28)
-            case .filmstrip:
-                LazyVStack(alignment: .leading, spacing: 32) {
-                    ForEach(filtered) { project in
-                        ProjectFilmstrip(
-                            project: project,
-                            library: app.library,
-                            onOpen: { app.open(project, slide: $0) },
-                            onCopy: { app.copy($0, of: project) },
-                            onDelete: { app.delete(project) },
-                            onReveal: { app.revealInFinder(project) }
-                        )
-                    }
-                }
-                .padding(.vertical, 28)
             }
         }
         .overlay {
@@ -78,7 +62,7 @@ struct ProjectPickerView: View {
         .background(Color(nsColor: .underPageBackgroundColor))
         .navigationTitle("Slides")
         .navigationSubtitle("\(app.projects.count) \(app.projects.count == 1 ? "project" : "projects")")
-        .searchable(text: $query, placement: .toolbar, prompt: "Search projects")
+        .searchable(text: $query, placement: .toolbarPrincipal, prompt: "Search projects")
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
@@ -99,6 +83,11 @@ struct ProjectPickerView: View {
                     Label { Text("Sort") } icon: { TablerIcon("arrows-sort", size: 18) }
                 }
                 .help("Sort projects")
+                Button { showGrid.toggle() } label: {
+                    Label { Text("Instagram Grid") } icon: { TablerIcon("brand-instagram", size: 18) }
+                        .foregroundStyle(showGrid ? Color.accentColor : .primary)
+                }
+                .help(showGrid ? "Hide the Instagram grid" : "Show your projects in your Instagram grid")
                 Button(action: app.newProject) {
                     Label { Text("New Project") } icon: { TablerIcon("plus", size: 18) }
                 }
@@ -107,11 +96,74 @@ struct ProjectPickerView: View {
         }
         .onAppear(perform: app.refresh)
         .onChange(of: app.projects) { _, projects in SlideThumbnails.shared.keep(projects) }
+        .inspector(isPresented: $showGrid) {
+            gridPanel
+                .inspectorColumnWidth(min: 260, ideal: 300, max: 420)
+        }
+    }
+
+    private var gridPanel: GridPreview {
+        GridPreview(
+            projects: app.gridProjects,
+            placeholders: app.gridPlaceholders,
+            instagram: app.instagram,
+            onOpen: { app.open($0) },
+            onRemove: app.toggleGrid,
+            onRemovePlaceholder: app.removePlaceholder,
+            onAddPlaceholder: app.addPlaceholder,
+            shown: showGrid,
+            onAdd: app.addToGrid
+        )
+    }
+
+    @ViewBuilder
+    private func projectList(_ projects: [ProjectSummary]) -> some View {
+        switch viewMode {
+        case .grid:
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 180, maximum: 240), spacing: 28, alignment: .top)], alignment: .leading, spacing: 28) {
+                ForEach(projects) { project in
+                    ProjectCard(
+                        project: project,
+                        inGrid: app.gridIDs.contains(project.id),
+                        posted: app.postedIDs.contains(project.id),
+                        onToggleGrid: { app.toggleGrid(project) },
+                        onTogglePosted: { app.togglePosted(project) },
+                        onOpen: { app.open(project) },
+                        onCopy: { if let first = project.slides.first { app.copy(first.id, of: project) } },
+                        onDelete: { app.delete(project) },
+                        onReveal: { app.revealInFinder(project) }
+                    )
+                }
+            }
+            .padding(28)
+        case .filmstrip:
+            LazyVStack(alignment: .leading, spacing: 32) {
+                ForEach(projects) { project in
+                    ProjectFilmstrip(
+                        project: project,
+                        library: app.library,
+                        inGrid: app.gridIDs.contains(project.id),
+                        posted: app.postedIDs.contains(project.id),
+                        onToggleGrid: { app.toggleGrid(project) },
+                        onTogglePosted: { app.togglePosted(project) },
+                        onOpen: { app.open(project, slide: $0) },
+                        onCopy: { app.copy($0, of: project) },
+                        onDelete: { app.delete(project) },
+                        onReveal: { app.revealInFinder(project) }
+                    )
+                }
+            }
+            .padding(.vertical, 28)
+        }
     }
 }
 
 private struct ProjectCard: View {
     let project: ProjectSummary
+    let inGrid: Bool
+    let posted: Bool
+    let onToggleGrid: () -> Void
+    let onTogglePosted: () -> Void
     let onOpen: () -> Void
     /// Copies the cover: the first slide.
     let onCopy: () -> Void
@@ -135,14 +187,19 @@ private struct ProjectCard: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator, lineWidth: 0.5))
                 .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.accentColor, lineWidth: hovering ? 3 : 0).padding(-4))
                 .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
-            ProjectCaption(project: project)
+            ProjectCaption(project: project, inGrid: inGrid)
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: onOpen)
         .onHover { hovering = $0 }
+        .gridDraggable(project, enabled: !posted)
         .contextMenu {
             Button("Open", action: onOpen)
             Button("Copy First Slide", action: onCopy)
+            if !posted {
+                Button(inGrid ? "Remove from Grid" : "Add to Grid", action: onToggleGrid)
+            }
+            Button(posted ? "Mark as Not Posted" : "Mark as Posted", action: onTogglePosted)
             Button("Show in Finder", action: onReveal)
             Divider()
             Button("Move to Trash", role: .destructive, action: onDelete)
@@ -153,6 +210,7 @@ private struct ProjectCard: View {
 /// Name, slide count, date and panorama mark of a project.
 private struct ProjectCaption: View {
     let project: ProjectSummary
+    var inGrid = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -163,6 +221,9 @@ private struct ProjectCaption: View {
                 Text("\(project.frameCount) \(project.frameCount == 1 ? "slide" : "slides") · \(project.modified.formatted(.relative(presentation: .named)))")
                 if project.hasPanorama {
                     TablerIcon("panorama-horizontal", size: 14).help("Contains a panorama")
+                }
+                if inGrid {
+                    TablerIcon("brand-instagram", size: 14).help("In your Instagram grid, with its first slide")
                 }
             }
             .font(.callout)
@@ -175,6 +236,10 @@ private struct ProjectCaption: View {
 struct ProjectFilmstrip: View {
     let project: ProjectSummary
     let library: ProjectLibrary
+    let inGrid: Bool
+    let posted: Bool
+    let onToggleGrid: () -> Void
+    let onTogglePosted: () -> Void
     let onOpen: (Slide.ID?) -> Void
     let onCopy: (Slide.ID) -> Void
     let onDelete: () -> Void
@@ -185,15 +250,18 @@ struct ProjectFilmstrip: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ProjectCaption(project: project)
+            ProjectCaption(project: project, inGrid: inGrid)
                 .padding(.horizontal, 28)
                 .contentShape(Rectangle())
                 .onTapGesture { onOpen(nil) }
+                .gridDraggable(project, enabled: !posted)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(project.slides) { slide in
                         FilmstripSlide(slide: slide, project: project, library: library)
                             .onTapGesture { onOpen(slide.id) }
+                            // Any slide drags its whole project: the grid shows the first one.
+                            .gridDraggable(project, enabled: !posted)
                             .contextMenu {
                                 Button("Open") { onOpen(slide.id) }
                                 Button("Copy") { onCopy(slide.id) }
@@ -210,6 +278,10 @@ struct ProjectFilmstrip: View {
         }
         .contextMenu {
             Button("Open") { onOpen(nil) }
+            if !posted {
+                Button(inGrid ? "Remove from Grid" : "Add to Grid", action: onToggleGrid)
+            }
+            Button(posted ? "Mark as Not Posted" : "Mark as Posted", action: onTogglePosted)
             Button("Show in Finder", action: onReveal)
             Divider()
             Button("Move to Trash", role: .destructive, action: onDelete)
@@ -247,5 +319,17 @@ private struct FilmstripSlide: View {
         .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+    }
+}
+
+private extension View {
+    /// Lets a project be dragged onto the Instagram grid. Posted projects stay put.
+    @ViewBuilder
+    func gridDraggable(_ project: ProjectSummary, enabled: Bool) -> some View {
+        if enabled {
+            onDrag { NSItemProvider(object: GridPreview.dragKey(project.id) as NSString) }
+        } else {
+            self
+        }
     }
 }

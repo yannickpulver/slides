@@ -26,6 +26,8 @@ Slides updates itself through Sparkle. It needs macOS 26 or later.
 - Export as PNG or MP4: Instagram (as large as the photos allow, up to 3072 × 4096 for 3:4, at least 2x) or Small (2x) with the audio of the first video
 - Exported files are dated one second apart, so apps keep the order
 - Output sharpening (off, low, standard, high) for photos exported smaller than their file
+- Instagram grid on the start screen: sign in with Instagram, drag a project onto the grid (or right-click › Add to Grid) to see its cover before your latest posts (3:4 tiles like the profile); add placeholders, drag planned tiles into order, set your pinned posts
+- Right-click a project › Mark as Posted to move it into a Posted section below the others
 
 ## MCP
 

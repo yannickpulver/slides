@@ -8,6 +8,13 @@ import SlidesCore
 @Observable
 final class AppModel {
     let library: ProjectLibrary
+    let instagram = Instagram()
+    /// Projects planned for the Instagram grid, the last added first.
+    private(set) var gridIDs: [UUID] = UserDefaults.standard.stringArray(forKey: "gridProjects")?.compactMap(UUID.init(uuidString:)) ?? []
+    /// Empty spots in the grid for posts that aren't made yet, the last added first.
+    private(set) var gridPlaceholders: [UUID] = UserDefaults.standard.stringArray(forKey: "gridPlaceholders")?.compactMap(UUID.init(uuidString:)) ?? []
+    /// Projects already on Instagram. They move to their own section below the others.
+    private(set) var postedIDs: Set<UUID> = Set(UserDefaults.standard.stringArray(forKey: "postedProjects")?.compactMap(UUID.init(uuidString:)) ?? [])
     private(set) var projects: [ProjectSummary] = []
     private(set) var editor: EditorModel?
     @ObservationIgnored private var mcp: MCPServer?
@@ -96,6 +103,47 @@ final class AppModel {
     func delete(_ summary: ProjectSummary) {
         try? library.trash(summary.url)
         refresh()
+    }
+
+    /// The planned projects that still exist, the last added first.
+    var gridProjects: [ProjectSummary] {
+        gridIDs.compactMap { id in projects.first { $0.id == id } }
+    }
+
+    /// Adds a project to the grid, on top, or takes it off.
+    func toggleGrid(_ summary: ProjectSummary) {
+        if let index = gridIDs.firstIndex(of: summary.id) {
+            gridIDs.remove(at: index)
+        } else {
+            gridIDs.insert(summary.id, at: 0)
+        }
+        UserDefaults.standard.set(gridIDs.map(\.uuidString), forKey: "gridProjects")
+    }
+
+    /// Puts a project on the grid, on top, unless it is there already.
+    func addToGrid(_ id: UUID) {
+        guard !gridIDs.contains(id), projects.contains(where: { $0.id == id }) else { return }
+        gridIDs.insert(id, at: 0)
+        UserDefaults.standard.set(gridIDs.map(\.uuidString), forKey: "gridProjects")
+    }
+
+    /// Marks a project as posted, which also takes it off the grid, or as not posted.
+    func togglePosted(_ summary: ProjectSummary) {
+        if postedIDs.remove(summary.id) == nil {
+            postedIDs.insert(summary.id)
+            if gridIDs.contains(summary.id) { toggleGrid(summary) }
+        }
+        UserDefaults.standard.set(postedIDs.map(\.uuidString), forKey: "postedProjects")
+    }
+
+    func addPlaceholder() {
+        gridPlaceholders.insert(UUID(), at: 0)
+        UserDefaults.standard.set(gridPlaceholders.map(\.uuidString), forKey: "gridPlaceholders")
+    }
+
+    func removePlaceholder(_ id: UUID) {
+        gridPlaceholders.removeAll { $0 == id }
+        UserDefaults.standard.set(gridPlaceholders.map(\.uuidString), forKey: "gridPlaceholders")
     }
 
     func revealInFinder(_ summary: ProjectSummary) {
