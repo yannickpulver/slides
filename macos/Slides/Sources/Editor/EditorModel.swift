@@ -113,6 +113,7 @@ final class EditorModel {
         }
     }
     func setFormat(_ format: Format) { edit { $0.format = format } }
+    func setCaption(_ caption: String) { edit("caption") { $0.caption = caption.isEmpty ? nil : caption } }
     func chooseLayout(_ layout: Layout, columns: Int = 1, span: Int = 1) { editSlide { $0.choose(layout, columns: columns, span: span) } }
     func setColor(_ color: RGB) { editSlide(nil, "color") { $0.style.color = color } }
     func setGap(_ gap: Double) { editSlide(nil, "gap") { $0.style.gap = gap } }

@@ -30,9 +30,10 @@ struct SlidesTools {
         ]),
         tool("close_project", "Saves the open project and goes back to the project list."),
         tool("delete_project", "Moves a project to the Trash.", ["project": projectArg], required: ["project"]),
-        tool("get_project", "The open project: name, format, selected slide and every slide with its photos and style.", readOnly: true),
-        tool("update_project", "Renames the open project or changes its format.", [
+        tool("get_project", "The open project: name, caption, format, selected slide and every slide with its photos and style.", readOnly: true),
+        tool("update_project", "Renames the open project, changes its format or sets the post caption.", [
             "name": string("New name."),
+            "caption": string("Caption for the post (Instagram allows \(Project.maxCaption) characters). \"\" clears it."),
             "format": enumeration(["3:4", "9:16", "4:3"], "Frame format: 3:4 portrait (768 × 1024), 9:16 portrait (576 × 1024) or 4:3 landscape (1024 × 768)."),
         ]),
         tool("select_slide", "Selects a slide, so the editor shows it.", ["slide": slideArg], required: ["slide"]),
@@ -208,6 +209,7 @@ struct SlidesTools {
         case "update_project":
             let editor = try editor()
             if let name = args.string("name") { editor.rename(name) }
+            if let caption = args.string("caption") { editor.setCaption(caption) }
             if let label = args.string("format") {
                 guard let format = Format.allCases.first(where: { $0.label == label }) else { throw ToolError("Unknown format \(label).") }
                 editor.setFormat(format)
@@ -576,6 +578,7 @@ struct SlidesTools {
         return json([
             "id": project.id.uuidString,
             "name": project.name,
+            "caption": project.caption ?? "",
             "folder": editor.url.path,
             "format": project.format.label,
             "frameSize": ["width": project.format.width, "height": project.format.height],

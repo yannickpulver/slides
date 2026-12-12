@@ -7,6 +7,11 @@ public struct Project: Codable, Equatable, Sendable, Identifiable {
     public var name: String
     public var format: Format = .portrait4x3
     public var slides: [Slide] = [Slide()]
+    /// Text for the post. Optional, so projects from before it still open.
+    public var caption: String?
+
+    /// Instagram's caption limit, in characters.
+    public static let maxCaption = 2200
 
     public init(name: String) {
         self.name = name

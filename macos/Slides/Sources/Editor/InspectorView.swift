@@ -23,6 +23,7 @@ struct InspectorView: View {
                 PhotoCard(editor: editor, slide: slide)
                 CameraCard(editor: editor, slide: slide)
                 FreePhotosCard(editor: editor)
+                CaptionCard(editor: editor)
                 ExportCard(editor: editor)
             }
             .padding(16)
@@ -326,6 +327,35 @@ private struct FormatCard: View {
             Text("Applies to all slides")
                 .font(.callout)
                 .foregroundStyle(.secondary)
+        }
+    }
+}
+
+// MARK: - Caption
+
+/// The post's text, kept with the project. Also read and written over MCP.
+private struct CaptionCard: View {
+    let editor: EditorModel
+
+    var body: some View {
+        let caption = editor.project.caption ?? ""
+        Card(title: "Caption", icon: "message") {
+            Button {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(caption, forType: .string)
+            } label: { TablerIcon("copy", size: 15) }
+                .buttonStyle(.borderless)
+                .disabled(caption.isEmpty)
+                .help("Copy caption")
+        } content: {
+            TextField("Write a caption…", text: Binding(get: { caption }, set: { editor.setCaption($0) }), axis: .vertical)
+                .lineLimit(3...12)
+                .textFieldStyle(.roundedBorder)
+            Text("\(caption.count) / \(Project.maxCaption)")
+                .font(.callout)
+                .monospacedDigit()
+                .foregroundStyle(caption.count > Project.maxCaption ? .red : .secondary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 }

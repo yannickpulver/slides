@@ -127,6 +127,15 @@ struct EditingTests {
         #expect(slide.slots.map { $0?.file } == [nil, "b", "c", "a"])
     }
 
+    @Test func projectWithoutCaptionStillDecodes() throws {
+        var project = Project(name: "Arolla")
+        let data = try JSONEncoder().encode(project)
+        #expect(try JSONDecoder().decode(Project.self, from: data).caption == nil)
+        project.caption = "Morning in Arolla"
+        let withCaption = try JSONDecoder().decode(Project.self, from: try JSONEncoder().encode(project))
+        #expect(withCaption.caption == "Morning in Arolla")
+    }
+
     @Test func unknownFilmEdgeStillDecodes() throws {
         let json = #"{"fit":"fill","border":10,"gap":0,"color":{"r":1,"g":1,"b":1},"blur":0,"filmEdge":"white_thin_1"}"#
         let style = try JSONDecoder().decode(SlideStyle.self, from: Data(json.utf8))
