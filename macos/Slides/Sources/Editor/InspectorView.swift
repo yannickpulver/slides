@@ -336,9 +336,11 @@ private struct FormatCard: View {
 /// The post's text, kept with the project. Also read and written over MCP.
 private struct CaptionCard: View {
     let editor: EditorModel
+    /// The editor types into its own copy: writing every keystroke through the project
+    /// and back made the text view reset the cursor to the end.
+    @State private var caption = ""
 
     var body: some View {
-        let caption = editor.project.caption ?? ""
         Card(title: "Caption", icon: "message") {
             Button {
                 NSPasteboard.general.clearContents()
@@ -357,7 +359,7 @@ private struct CaptionCard: View {
                     .padding(.vertical, 6)
                     .frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading)
                     .hidden()
-                TextEditor(text: Binding(get: { caption }, set: { editor.setCaption($0) }))
+                TextEditor(text: $caption)
                     .font(.body)
                     .scrollContentBackground(.hidden)
                     .scrollDisabled(true)
@@ -378,6 +380,14 @@ private struct CaptionCard: View {
                 .monospacedDigit()
                 .foregroundStyle(caption.count > Project.maxCaption ? .red : .secondary)
                 .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .onAppear { caption = editor.project.caption ?? "" }
+        .onChange(of: caption) { _, text in
+            if text != (editor.project.caption ?? "") { editor.setCaption(text) }
+        }
+        // Undo, MCP or another project change it from outside.
+        .onChange(of: editor.project.caption) { _, text in
+            if (text ?? "") != caption { caption = text ?? "" }
         }
     }
 }
