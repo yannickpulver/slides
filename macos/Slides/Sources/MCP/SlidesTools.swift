@@ -30,9 +30,10 @@ struct SlidesTools {
         ]),
         tool("close_project", "Saves the open project and goes back to the project list."),
         tool("delete_project", "Moves a project to the Trash.", ["project": projectArg], required: ["project"]),
-        tool("get_project", "The open project: name, format, selected slide and every slide with its photos and style.", readOnly: true),
-        tool("update_project", "Renames the open project or changes its format.", [
+        tool("get_project", "The open project: name, caption, format, selected slide and every slide with its photos and style.", readOnly: true),
+        tool("update_project", "Renames the open project, changes its format or sets the post caption.", [
             "name": string("New name."),
+            "caption": string("Caption for the post (Instagram allows \(Project.maxCaption) characters). \"\" clears it."),
             "format": enumeration(["3:4", "9:16", "4:3"], "Frame format: 3:4 portrait (768 × 1024), 9:16 portrait (576 × 1024) or 4:3 landscape (1024 × 768)."),
         ]),
         tool("select_slide", "Selects a slide, so the editor shows it.", ["slide": slideArg], required: ["slide"]),
@@ -55,7 +56,8 @@ struct SlidesTools {
             "color": string("Background color as hex, e.g. #FFFFFF."),
             "background_image": string("Absolute path of a photo for a blurred background, or \"\" to remove it."),
             "blur": number("Blur radius of the background photo in 1x pixels, 0...\(Int(SlideStyle.maxBlur))."),
-            "film_edge": enumeration(["none", "white", "black"], "Thin film-gate edge over each photo."),
+            "film_edge": enumeration(["none", "white", "black"], "Thin film-gate edge over each photo. Picking one resets its color to the edge's own white or black."),
+            "film_edge_color": string("Film edge color as hex, e.g. #F2E8D5. Applied after film_edge."),
             "show_crop": ["type": "boolean", "description": "Each slot shows its whole photo dimmed, with the crop as a bright box and thirds grid (also exported)."],
         ]),
         tool("add_media", "Copies photos or videos into the project and puts them on a slide. Fills empty slots first; until a layout is chosen by hand, the layout grows to fit up to 3.", [
@@ -207,6 +209,7 @@ struct SlidesTools {
         case "update_project":
             let editor = try editor()
             if let name = args.string("name") { editor.rename(name) }
+            if let caption = args.string("caption") { editor.setCaption(caption) }
             if let label = args.string("format") {
                 guard let format = Format.allCases.first(where: { $0.label == label }) else { throw ToolError("Unknown format \(label).") }
                 editor.setFormat(format)
@@ -413,6 +416,10 @@ struct SlidesTools {
             default: throw ToolError("film_edge must be none, white or black.")
             }
         }
+        let filmEdgeColor = try args.string("film_edge_color").map { value in
+            guard let color = RGB(hex: value) else { throw ToolError("film_edge_color must be a hex color like #FFFFFF.") }
+            return color
+        }
         var background: String??
         if let path = args.string("background_image") {
             if path.isEmpty {
@@ -436,7 +443,11 @@ struct SlidesTools {
             if let gap = args.double("gap") { slide.style.gap = min(max(gap, 0), SlideStyle.maxGap) }
             if let blur = args.double("blur") { slide.style.blur = min(max(blur, 0), SlideStyle.maxBlur) }
             if let color { slide.style.color = color }
-            if let filmEdge { slide.style.filmEdge = filmEdge }
+            if let filmEdge {
+                slide.style.filmEdge = filmEdge
+                slide.style.filmEdgeColor = nil
+            }
+            if let filmEdgeColor { slide.style.filmEdgeColor = filmEdgeColor }
             if let showCrop = args.bool("show_crop") { slide.style.showCrop = showCrop }
             if let background { slide.style.backgroundImage = background }
         }
@@ -567,6 +578,7 @@ struct SlidesTools {
         return json([
             "id": project.id.uuidString,
             "name": project.name,
+            "caption": project.caption ?? "",
             "folder": editor.url.path,
             "format": project.format.label,
             "frameSize": ["width": project.format.width, "height": project.format.height],
@@ -594,6 +606,7 @@ struct SlidesTools {
                         "backgroundImage": slide.style.backgroundImage ?? NSNull(),
                         "blur": slide.style.blur,
                         "filmEdge": slide.style.filmEdge.map { $0 == .gateWhite ? "white" : "black" } ?? "none",
+                        "filmEdgeColor": slide.style.filmEdgeTint?.hex ?? NSNull(),
                         "showCrop": slide.style.showCrop,
                     ] as [String: Any],
                     "order": slide.freeItems.map { item -> String in

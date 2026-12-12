@@ -115,6 +115,27 @@ struct EditingTests {
         #expect(project.slides.count == 1)
     }
 
+    @Test func moveMediaShiftsTheOnesInBetween() {
+        var slide = Slide()
+        slide.choose(.four)
+        slide.place(["a", "b", "c"].map { Media(file: $0, kind: .image) }, at: nil)
+        slide.moveMedia(from: 0, to: 2)
+        #expect(slide.slots.map { $0?.file } == ["b", "c", "a", nil])
+        slide.moveMedia(from: 3, to: 0)
+        #expect(slide.slots.map { $0?.file } == [nil, "b", "c", "a"])
+        slide.moveMedia(from: 1, to: 9)
+        #expect(slide.slots.map { $0?.file } == [nil, "b", "c", "a"])
+    }
+
+    @Test func projectWithoutCaptionStillDecodes() throws {
+        var project = Project(name: "Arolla")
+        let data = try JSONEncoder().encode(project)
+        #expect(try JSONDecoder().decode(Project.self, from: data).caption == nil)
+        project.caption = "Morning in Arolla"
+        let withCaption = try JSONDecoder().decode(Project.self, from: try JSONEncoder().encode(project))
+        #expect(withCaption.caption == "Morning in Arolla")
+    }
+
     @Test func unknownFilmEdgeStillDecodes() throws {
         let json = #"{"fit":"fill","border":10,"gap":0,"color":{"r":1,"g":1,"b":1},"blur":0,"filmEdge":"white_thin_1"}"#
         let style = try JSONDecoder().decode(SlideStyle.self, from: Data(json.utf8))

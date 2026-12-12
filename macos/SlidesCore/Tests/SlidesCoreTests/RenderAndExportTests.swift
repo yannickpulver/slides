@@ -142,7 +142,28 @@ struct RenderTests {
         // The black gate edge covers the corner of the red photo, the center stays red.
         #expect(image.pixel(x: 2, y: 2).r < 60)
         #expect(image.pixel(x: 384, y: 512) == (255, 0, 0))
-        #expect(FilmEdge.allCases.allSatisfy { $0.url(preview: true) != nil && $0.url(preview: false) != nil })
+        #expect(FilmEdge.allCases.allSatisfy { $0.url != nil })
+    }
+
+    @Test func filmEdgeMatchesTheBackgroundAndTakesATint() {
+        var slide = Slide()
+        slide.place([Media(file: "red", kind: .image)], at: nil)
+        slide.style.filmEdge = .gateWhite
+        func corner() -> (r: Int, g: Int, b: Int) {
+            let renderer = SlideRenderer(
+                layout: SlideLayout(slide: slide, format: .portrait4x3),
+                scale: 1,
+                images: ["red": Fixtures.image(width: 300, height: 400, color: RGB(r: 1, g: 0, b: 0))],
+                background: nil
+            )
+            return renderer.render(part: 0)!.pixel(x: 2, y: 2)
+        }
+        // The white edge is the same pure white as the default background.
+        #expect(corner() == (255, 255, 255))
+        slide.style.filmEdge = .gateBlack
+        #expect(corner() == (0, 0, 0))
+        slide.style.filmEdgeColor = RGB(r: 0, g: 0, b: 1)
+        #expect(corner() == (0, 0, 255))
     }
 }
 

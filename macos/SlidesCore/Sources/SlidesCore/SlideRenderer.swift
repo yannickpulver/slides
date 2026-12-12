@@ -65,7 +65,7 @@ public final class SlideRenderer {
             context.restoreGState()
         }
 
-        if let edge = slide.style.filmEdge {
+        if let edge = slide.style.filmEdge, let tint = slide.style.filmEdgeTint {
             var sizes: [Int: CGSize] = [:]
             for (index, media) in slide.slots.enumerated() {
                 if let media, let image = images[media.file] { sizes[index] = CGSize(width: image.width, height: image.height) }
@@ -73,9 +73,18 @@ public final class SlideRenderer {
             let rect = layout.filmEdgeRect(mediaSizes: sizes)
             if !rect.isEmpty, let mask = FilmEdgeCache.shared.image(edge) {
                 let maskSize = CGSize(width: mask.width, height: mask.height)
+                // Draw the mask in a layer, then paint the tint over it keeping only the mask's alpha.
+                context.saveGState()
+                context.clip(to: rect)
+                context.beginTransparencyLayer(auxiliaryInfo: nil)
                 for piece in FilmEdge.pieces(maskSize: maskSize, in: rect, frameHeight: layout.format.longSide) {
                     if let part = mask.cropping(to: piece.source) { Self.draw(part, in: piece.target, context: context) }
                 }
+                context.setBlendMode(.sourceIn)
+                context.setFillColor(tint.cgColor)
+                context.fill(rect)
+                context.endTransparencyLayer()
+                context.restoreGState()
             }
         }
 
@@ -193,7 +202,7 @@ final class FilmEdgeCache: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if let image = images[edge.rawValue] { return image }
-        guard let url = edge.url(preview: false), let image = MediaLoader.image(at: url) else { return nil }
+        guard let url = edge.url, let image = MediaLoader.image(at: url) else { return nil }
         images[edge.rawValue] = image
         return image
     }

@@ -23,6 +23,7 @@ struct InspectorView: View {
                 PhotoCard(editor: editor, slide: slide)
                 CameraCard(editor: editor, slide: slide)
                 FreePhotosCard(editor: editor)
+                CaptionCard(editor: editor)
                 ExportCard(editor: editor)
             }
             .padding(16)
@@ -330,6 +331,57 @@ private struct FormatCard: View {
     }
 }
 
+// MARK: - Caption
+
+/// The post's text, kept with the project. Also read and written over MCP.
+private struct CaptionCard: View {
+    let editor: EditorModel
+
+    var body: some View {
+        let caption = editor.project.caption ?? ""
+        Card(title: "Caption", icon: "message") {
+            Button {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(caption, forType: .string)
+            } label: { TablerIcon("copy", size: 15) }
+                .buttonStyle(.borderless)
+                .disabled(caption.isEmpty)
+                .help("Copy caption")
+        } content: {
+            // A text editor, not a field: Return starts a new line. The hidden copy of the text
+            // sets the height, so the box grows with the caption instead of scrolling.
+            ZStack(alignment: .topLeading) {
+                Text(caption + "\n")
+                    .font(.body)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading)
+                    .hidden()
+                TextEditor(text: Binding(get: { caption }, set: { editor.setCaption($0) }))
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
+                    .scrollDisabled(true)
+                    .padding(.horizontal, 3)
+                    .padding(.vertical, 6)
+                if caption.isEmpty {
+                    Text("Write a caption…")
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .allowsHitTesting(false)
+                }
+            }
+            .background(Color(nsColor: .textBackgroundColor).opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
+            Text("\(caption.count) / \(Project.maxCaption)")
+                .font(.callout)
+                .monospacedDigit()
+                .foregroundStyle(caption.count > Project.maxCaption ? .red : .secondary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+}
+
 // MARK: - Layout
 
 private struct LayoutCard: View {
@@ -483,6 +535,19 @@ private struct PhotoCard: View {
                     selection: slide.style.filmEdge,
                     fill: true
                 ) { editor.setFilmEdge($0) }
+            }
+            if let tint = slide.style.filmEdgeTint {
+                Row(label: "Edge color", labelWidth: nil) {
+                    HStack(spacing: 8) {
+                        Swatch(color: .white, selected: tint == .white) { editor.setFilmEdgeColor(.white) }
+                        Swatch(color: .black, selected: tint == .black) { editor.setFilmEdgeColor(.black) }
+                        ColorPicker("Film edge color", selection: Binding(
+                            get: { Color(tint) },
+                            set: { editor.setFilmEdgeColor(RGB(NSColor($0))) }
+                        ), supportsOpacity: false)
+                        .labelsHidden()
+                    }
+                }
             }
             Row(label: "Show crop", labelWidth: nil) {
                 Toggle("", isOn: Binding(get: { slide.style.showCrop }, set: { editor.setShowCrop($0) }))

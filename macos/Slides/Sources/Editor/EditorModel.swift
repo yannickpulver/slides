@@ -113,15 +113,19 @@ final class EditorModel {
         }
     }
     func setFormat(_ format: Format) { edit { $0.format = format } }
+    func setCaption(_ caption: String) { edit("caption") { $0.caption = caption.isEmpty ? nil : caption } }
     func chooseLayout(_ layout: Layout, columns: Int = 1, span: Int = 1) { editSlide { $0.choose(layout, columns: columns, span: span) } }
     func setColor(_ color: RGB) { editSlide(nil, "color") { $0.style.color = color } }
     func setGap(_ gap: Double) { editSlide(nil, "gap") { $0.style.gap = gap } }
     func setBorder(_ border: Double) { editSlide(nil, "border") { $0.style.border = border } }
     func setBlur(_ blur: Double) { editSlide(nil, "blur") { $0.style.blur = blur } }
     func setFit(_ fit: Fit) { editSlide { $0.style.fit = fit } }
-    func setFilmEdge(_ edge: FilmEdge?) { editSlide { $0.style.filmEdge = edge } }
+    /// Picking an edge also picks its own color.
+    func setFilmEdge(_ edge: FilmEdge?) { editSlide { $0.style.filmEdge = edge; $0.style.filmEdgeColor = nil } }
+    func setFilmEdgeColor(_ color: RGB) { editSlide(nil, "film-edge-color") { $0.style.filmEdgeColor = color } }
     func setShowCrop(_ on: Bool) { editSlide { $0.style.showCrop = on } }
     func clearBackgroundImage() { editSlide { $0.style.backgroundImage = nil } }
+    func moveMedia(from: Int, to: Int, in slideID: Slide.ID) { editSlide(slideID) { $0.moveMedia(from: from, to: to) } }
     func removeMedia(slot: Int, in slideID: Slide.ID) { editSlide(slideID) { $0.removeMedia(at: slot) } }
 
     func setCrop(_ crop: Crop, slot: Int, in slideID: Slide.ID) {
