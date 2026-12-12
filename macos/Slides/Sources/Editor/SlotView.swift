@@ -9,6 +9,7 @@ struct SlotView: View {
     let scale: Double
     let editor: EditorModel?
     let mediaURL: (String) -> URL
+    @Binding var move: SlotMove?
 
     @State private var hovering = false
     @State private var dropTargeted = false
@@ -21,6 +22,14 @@ struct SlotView: View {
     private var slotRect: CGRect { layout.slots[index].scaled(scale) }
     private var visible: CGRect { layout.visibleArea(slot: index) }
     private var interactive: Bool { editor != nil }
+    private var moving: Bool { move?.from == index }
+
+    /// While another photo is moved, how far this one steps aside to the slot it would end up in.
+    private var shift: CGSize {
+        guard let move, !moving else { return .zero }
+        let to = layout.slots[move.position(of: index)].scaled(scale)
+        return CGSize(width: to.minX - slotRect.minX, height: to.minY - slotRect.minY)
+    }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -39,6 +48,8 @@ struct SlotView: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .modifier(FileDrop(editor: editor, slot: index, slideID: slide.id, targeted: $dropTargeted))
+        .shadow(color: .black.opacity(moving ? 0.45 : 0), radius: 12, y: 4)
+        .offset(moving ? move?.offset ?? .zero : shift)
         .offset(x: slotRect.minX, y: slotRect.minY)
     }
 
@@ -138,7 +149,7 @@ struct SlotView: View {
                 .allowsHitTesting(false)
         }
 
-        if interactive, hovering || gestureStart != nil {
+        if interactive, hovering || gestureStart != nil || moving {
             if slide.style.fit == .fill, let size {
                 CornerHandles(rect: slotBox ?? visibleRect) { factor in
                     let start = gestureStart ?? media.crop
@@ -165,6 +176,9 @@ struct SlotView: View {
                 .offset(x: visibleRect.minX, y: visibleRect.minY)
             }
             SlotButtons(
+                canMove: slide.slots.count > 1,
+                onMove: moveChanged,
+                onMoveEnd: moveEnded,
                 isVideo: media.kind == .video,
                 playing: playing,
                 onPlay: { playing.toggle() },
@@ -184,6 +198,25 @@ struct SlotView: View {
         crop.angle = min(max((angle(start.angle) * 10).rounded() / 10, -Crop.maxAngle), Crop.maxAngle)
         if slide.style.fit == .fill { crop = SlideLayout.clampedCrop(crop, in: visible, mediaSize: size) }
         editor?.setCrop(crop, slot: index, in: slide.id)
+    }
+
+    /// Follows the move handle; `value` is in the slide's coordinate space.
+    private func moveChanged(_ value: DragGesture.Value) {
+        let target = layout.slots.indices.first { layout.slots[$0].scaled(scale).contains(value.location) }
+        let next = SlotMove(from: index, offset: value.translation, target: target)
+        // The others step aside with an animation; the moved photo follows the pointer.
+        if target != move?.target {
+            withAnimation(.snappy(duration: 0.25)) { move = next }
+        } else {
+            move = next
+        }
+    }
+
+    private func moveEnded() {
+        if let target = move?.target, target != index {
+            editor?.moveMedia(from: index, to: target, in: slide.id)
+        }
+        move = nil
     }
 
     private func endRotation() {
@@ -429,6 +462,10 @@ private struct CornerHandles: View {
 }
 
 private struct SlotButtons: View {
+    let canMove: Bool
+    /// Gets the move handle's drag in the slide's coordinate space.
+    let onMove: (DragGesture.Value) -> Void
+    let onMoveEnd: () -> Void
     let isVideo: Bool
     let playing: Bool
     let onPlay: () -> Void
@@ -437,6 +474,20 @@ private struct SlotButtons: View {
 
     var body: some View {
         HStack(spacing: 6) {
+            if canMove {
+                TablerIcon("arrows-move", size: 13)
+                    .foregroundStyle(.white)
+                    .frame(width: 26, height: 26)
+                    .background(.black.opacity(0.55), in: Circle())
+                    .contentShape(Circle())
+                    .gesture(
+                        DragGesture(minimumDistance: 1, coordinateSpace: .named(SlotMove.space))
+                            .onChanged(onMove)
+                            .onEnded { _ in onMoveEnd() }
+                    )
+                    .help("Drag onto another slot to swap")
+                    .pointerStyle(.grabIdle)
+            }
             if isVideo {
                 RoundButton(icon: playing ? "player-pause" : "player-play", help: playing ? "Pause" : "Play", action: onPlay)
             }
@@ -465,21 +516,25 @@ struct RoundButton: View {
     }
 }
 
-/// Film edge from the quarter-size preview set, drawn in nine pieces around the visible photos.
+/// Film edge drawn in nine pieces around the visible photos, decoded as sharp as the screen shows it.
 struct FilmEdgeImage: View {
+    @Environment(\.displayScale) private var displayScale
     let edge: FilmEdge
+    let tint: RGB
     let rect: CGRect
     /// One frame's height in points.
     let frameHeight: Double
 
     var body: some View {
-        if let url = edge.url(preview: true), let image = MediaCache.shared.image(for: url) {
+        if let url = edge.url, let image = MediaCache.shared.image(for: url, pixels: frameHeight * displayScale) {
             let pieces = FilmEdge.pieces(maskSize: CGSize(width: image.width, height: image.height), in: rect, frameHeight: frameHeight)
             ZStack(alignment: .topLeading) {
                 ForEach(pieces.indices, id: \.self) { index in
                     if let part = image.cropping(to: pieces[index].source) {
                         Image(decorative: part, scale: 1)
                             .resizable()
+                            .renderingMode(.template)
+                            .foregroundStyle(Color(tint))
                             .placed(at: pieces[index].target)
                     }
                 }

@@ -119,9 +119,12 @@ final class EditorModel {
     func setBorder(_ border: Double) { editSlide(nil, "border") { $0.style.border = border } }
     func setBlur(_ blur: Double) { editSlide(nil, "blur") { $0.style.blur = blur } }
     func setFit(_ fit: Fit) { editSlide { $0.style.fit = fit } }
-    func setFilmEdge(_ edge: FilmEdge?) { editSlide { $0.style.filmEdge = edge } }
+    /// Picking an edge also picks its own color.
+    func setFilmEdge(_ edge: FilmEdge?) { editSlide { $0.style.filmEdge = edge; $0.style.filmEdgeColor = nil } }
+    func setFilmEdgeColor(_ color: RGB) { editSlide(nil, "film-edge-color") { $0.style.filmEdgeColor = color } }
     func setShowCrop(_ on: Bool) { editSlide { $0.style.showCrop = on } }
     func clearBackgroundImage() { editSlide { $0.style.backgroundImage = nil } }
+    func moveMedia(from: Int, to: Int, in slideID: Slide.ID) { editSlide(slideID) { $0.moveMedia(from: from, to: to) } }
     func removeMedia(slot: Int, in slideID: Slide.ID) { editSlide(slideID) { $0.removeMedia(at: slot) } }
 
     func setCrop(_ crop: Crop, slot: Int, in slideID: Slide.ID) {

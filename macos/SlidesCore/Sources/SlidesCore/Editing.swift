@@ -46,6 +46,13 @@ extension Slide {
         layoutChosen = true
     }
 
+    /// Moves a photo (or an empty slot) to another slot; the ones in between move up by one in reading order.
+    /// Each keeps its crop: grid slots are the same size.
+    public mutating func moveMedia(from: Int, to: Int) {
+        guard slots.indices.contains(from), slots.indices.contains(to), from != to else { return }
+        slots.insert(slots.remove(at: from), at: to)
+    }
+
     public mutating func removeMedia(at slot: Int) {
         guard slots.indices.contains(slot) else { return }
         slots[slot] = nil

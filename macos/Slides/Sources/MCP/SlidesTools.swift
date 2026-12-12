@@ -55,7 +55,8 @@ struct SlidesTools {
             "color": string("Background color as hex, e.g. #FFFFFF."),
             "background_image": string("Absolute path of a photo for a blurred background, or \"\" to remove it."),
             "blur": number("Blur radius of the background photo in 1x pixels, 0...\(Int(SlideStyle.maxBlur))."),
-            "film_edge": enumeration(["none", "white", "black"], "Thin film-gate edge over each photo."),
+            "film_edge": enumeration(["none", "white", "black"], "Thin film-gate edge over each photo. Picking one resets its color to the edge's own white or black."),
+            "film_edge_color": string("Film edge color as hex, e.g. #F2E8D5. Applied after film_edge."),
             "show_crop": ["type": "boolean", "description": "Each slot shows its whole photo dimmed, with the crop as a bright box and thirds grid (also exported)."],
         ]),
         tool("add_media", "Copies photos or videos into the project and puts them on a slide. Fills empty slots first; until a layout is chosen by hand, the layout grows to fit up to 3.", [
@@ -413,6 +414,10 @@ struct SlidesTools {
             default: throw ToolError("film_edge must be none, white or black.")
             }
         }
+        let filmEdgeColor = try args.string("film_edge_color").map { value in
+            guard let color = RGB(hex: value) else { throw ToolError("film_edge_color must be a hex color like #FFFFFF.") }
+            return color
+        }
         var background: String??
         if let path = args.string("background_image") {
             if path.isEmpty {
@@ -436,7 +441,11 @@ struct SlidesTools {
             if let gap = args.double("gap") { slide.style.gap = min(max(gap, 0), SlideStyle.maxGap) }
             if let blur = args.double("blur") { slide.style.blur = min(max(blur, 0), SlideStyle.maxBlur) }
             if let color { slide.style.color = color }
-            if let filmEdge { slide.style.filmEdge = filmEdge }
+            if let filmEdge {
+                slide.style.filmEdge = filmEdge
+                slide.style.filmEdgeColor = nil
+            }
+            if let filmEdgeColor { slide.style.filmEdgeColor = filmEdgeColor }
             if let showCrop = args.bool("show_crop") { slide.style.showCrop = showCrop }
             if let background { slide.style.backgroundImage = background }
         }
@@ -594,6 +603,7 @@ struct SlidesTools {
                         "backgroundImage": slide.style.backgroundImage ?? NSNull(),
                         "blur": slide.style.blur,
                         "filmEdge": slide.style.filmEdge.map { $0 == .gateWhite ? "white" : "black" } ?? "none",
+                        "filmEdgeColor": slide.style.filmEdgeTint?.hex ?? NSNull(),
                         "showCrop": slide.style.showCrop,
                     ] as [String: Any],
                     "order": slide.freeItems.map { item -> String in

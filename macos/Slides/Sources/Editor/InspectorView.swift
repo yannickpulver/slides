@@ -484,6 +484,19 @@ private struct PhotoCard: View {
                     fill: true
                 ) { editor.setFilmEdge($0) }
             }
+            if let tint = slide.style.filmEdgeTint {
+                Row(label: "Edge color", labelWidth: nil) {
+                    HStack(spacing: 8) {
+                        Swatch(color: .white, selected: tint == .white) { editor.setFilmEdgeColor(.white) }
+                        Swatch(color: .black, selected: tint == .black) { editor.setFilmEdgeColor(.black) }
+                        ColorPicker("Film edge color", selection: Binding(
+                            get: { Color(tint) },
+                            set: { editor.setFilmEdgeColor(RGB(NSColor($0))) }
+                        ), supportsOpacity: false)
+                        .labelsHidden()
+                    }
+                }
+            }
             Row(label: "Show crop", labelWidth: nil) {
                 Toggle("", isOn: Binding(get: { slide.style.showCrop }, set: { editor.setShowCrop($0) }))
                     .labelsHidden()

@@ -11,6 +11,8 @@ struct SlideView: View {
     var editor: EditorModel?
     let mediaURL: (String) -> URL
 
+    @State private var move: SlotMove?
+
     var body: some View {
         GeometryReader { geometry in
             let layout = SlideLayout(slide: slide, format: format)
@@ -27,13 +29,16 @@ struct SlideView: View {
                         layout: layout,
                         scale: scale,
                         editor: editor,
-                        mediaURL: mediaURL
+                        mediaURL: mediaURL,
+                        move: $move
                     )
+                    // The photo being moved goes over the others.
+                    .zIndex(move?.from == index ? 1 : 0)
                     // Drawn only (filmstrip, start screen): clicks go to the view around it.
                     .allowsHitTesting(editor != nil)
                 }
-                if let edge = slide.style.filmEdge {
-                    FilmEdgeImage(edge: edge, rect: layout.filmEdgeRect(mediaSizes: mediaSizes).scaled(scale), frameHeight: layout.format.longSide * scale)
+                if let edge = slide.style.filmEdge, let tint = slide.style.filmEdgeTint {
+                    FilmEdgeImage(edge: edge, tint: tint, rect: layout.filmEdgeRect(mediaSizes: mediaSizes).scaled(scale), frameHeight: layout.format.longSide * scale)
                 }
                 FreeItemsDrawing(items: slide.freeItems, scale: scale, hiddenText: editor?.editingTextID, mediaURL: mediaURL)
                 if editor != nil, slide.isPanorama {
@@ -44,6 +49,7 @@ struct SlideView: View {
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+            .coordinateSpace(.named(SlotMove.space))
             .clipped()
             .simultaneousGesture(SpatialTapGesture().onEnded { value in
                 // A click next to the text or photos ends editing and drops the selection, like in Figma.
@@ -72,6 +78,24 @@ struct SlideView: View {
             }
         }
         return sizes
+    }
+}
+
+/// A photo dragged by its move handle to another slot of the slide; the ones in between move up by one.
+struct SlotMove: Equatable {
+    static let space = "slide"
+    let from: Int
+    /// How far the photo has moved, in points.
+    var offset: CGSize
+    /// The slot under the pointer, where the photo lands.
+    var target: Int?
+
+    /// The slot `slot` ends up in when the photo lands: the ones in between move up by one.
+    func position(of slot: Int) -> Int {
+        guard let target, slot != from else { return slot }
+        if from < target, slot > from, slot <= target { return slot - 1 }
+        if target < from, slot >= target, slot < from { return slot + 1 }
+        return slot
     }
 }
 
