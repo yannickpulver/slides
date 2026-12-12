@@ -348,9 +348,24 @@ private struct CaptionCard: View {
                 .disabled(caption.isEmpty)
                 .help("Copy caption")
         } content: {
-            TextField("Write a caption…", text: Binding(get: { caption }, set: { editor.setCaption($0) }), axis: .vertical)
-                .lineLimit(3...12)
-                .textFieldStyle(.roundedBorder)
+            // A text editor, not a field: Return starts a new line.
+            TextEditor(text: Binding(get: { caption }, set: { editor.setCaption($0) }))
+                .font(.body)
+                .scrollContentBackground(.hidden)
+                .padding(.horizontal, 3)
+                .padding(.vertical, 6)
+                .frame(height: 140)
+                .background(Color(nsColor: .textBackgroundColor).opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
+                .overlay(alignment: .topLeading) {
+                    if caption.isEmpty {
+                        Text("Write a caption…")
+                            .foregroundStyle(.tertiary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .allowsHitTesting(false)
+                    }
+                }
             Text("\(caption.count) / \(Project.maxCaption)")
                 .font(.callout)
                 .monospacedDigit()
