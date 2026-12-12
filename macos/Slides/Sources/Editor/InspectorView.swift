@@ -348,24 +348,31 @@ private struct CaptionCard: View {
                 .disabled(caption.isEmpty)
                 .help("Copy caption")
         } content: {
-            // A text editor, not a field: Return starts a new line.
-            TextEditor(text: Binding(get: { caption }, set: { editor.setCaption($0) }))
-                .font(.body)
-                .scrollContentBackground(.hidden)
-                .padding(.horizontal, 3)
-                .padding(.vertical, 6)
-                .frame(height: 140)
-                .background(Color(nsColor: .textBackgroundColor).opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
-                .overlay(alignment: .topLeading) {
-                    if caption.isEmpty {
-                        Text("Write a caption…")
-                            .foregroundStyle(.tertiary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 6)
-                            .allowsHitTesting(false)
-                    }
+            // A text editor, not a field: Return starts a new line. The hidden copy of the text
+            // sets the height, so the box grows with the caption instead of scrolling.
+            ZStack(alignment: .topLeading) {
+                Text(caption + "\n")
+                    .font(.body)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading)
+                    .hidden()
+                TextEditor(text: Binding(get: { caption }, set: { editor.setCaption($0) }))
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
+                    .scrollDisabled(true)
+                    .padding(.horizontal, 3)
+                    .padding(.vertical, 6)
+                if caption.isEmpty {
+                    Text("Write a caption…")
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .allowsHitTesting(false)
                 }
+            }
+            .background(Color(nsColor: .textBackgroundColor).opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
             Text("\(caption.count) / \(Project.maxCaption)")
                 .font(.callout)
                 .monospacedDigit()
