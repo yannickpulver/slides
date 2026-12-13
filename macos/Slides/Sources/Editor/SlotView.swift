@@ -15,6 +15,7 @@ struct SlotView: View {
     @State private var dropTargeted = false
     @State private var gestureStart: Crop?
     @State private var rotating = false
+    @State private var panning = false
     @State private var playing = false
     @Environment(\.displayScale) private var displayScale
 
@@ -117,12 +118,19 @@ struct SlotView: View {
             enabled: interactive && slide.style.fit == .fill && size != nil,
             // With Show Crop the box follows the pointer, so the photo moves the other way.
             panScale: preview.map { -1 / $0.factor } ?? 1,
+            panning: $panning,
             onChange: { update in
                 guard let size else { return }
                 let start = gestureStart ?? media.crop
                 if gestureStart == nil { gestureStart = start }
-                let crop = update(start, visibleRect.size)
-                editor?.setCrop(SlideLayout.clampedCrop(crop, in: visible, mediaSize: size), slot: index, in: slide.id)
+                var crop = SlideLayout.clampedCrop(update(start, visibleRect.size), in: visible, mediaSize: size)
+                if panning {
+                    // Snaps the photo center onto the slot's center lines within a few points.
+                    let factor = preview?.factor ?? 1
+                    if abs(crop.x * visibleRect.width * factor) < 5 { crop.x = 0 }
+                    if abs(crop.y * visibleRect.height * factor) < 5 { crop.y = 0 }
+                }
+                editor?.setCrop(crop, slot: index, in: slide.id)
             },
             onEnd: { gestureStart = nil }
         ))
@@ -141,6 +149,12 @@ struct SlotView: View {
 
         // The crop box in slot-local points.
         let slotBox = box?.offsetBy(dx: visibleRect.minX, dy: visibleRect.minY)
+
+        if panning {
+            CenterLines(centeredX: media.crop.x == 0, centeredY: media.crop.y == 0)
+                .placed(at: slotBox ?? visibleRect)
+                .allowsHitTesting(false)
+        }
 
         if rotating {
             StraightenGrid()
@@ -270,6 +284,7 @@ private struct CropGestures: ViewModifier {
     let enabled: Bool
     /// Pointer movement to photo movement.
     let panScale: Double
+    @Binding var panning: Bool
     /// Receives a function from the crop at gesture start and the visible size in points to the new crop.
     let onChange: ((Crop, CGSize) -> Crop) -> Void
     let onEnd: () -> Void
@@ -280,6 +295,7 @@ private struct CropGestures: ViewModifier {
                 .gesture(
                     DragGesture(minimumDistance: 2)
                         .onChanged { value in
+                            panning = true
                             onChange { start, size in
                                 var crop = start
                                 crop.x = start.x + value.translation.width * panScale / max(size.width, 1)
@@ -287,7 +303,10 @@ private struct CropGestures: ViewModifier {
                                 return crop
                             }
                         }
-                        .onEnded { _ in onEnd() }
+                        .onEnded { _ in
+                            panning = false
+                            onEnd()
+                        }
                 )
                 .simultaneousGesture(
                     MagnifyGesture()
@@ -373,6 +392,30 @@ private struct CropBoxLines: View {
             context.stroke(thirds, with: .color(.white.opacity(0.85)), lineWidth: lineWidth)
             let outline = CGRect(origin: .zero, size: size).insetBy(dx: lineWidth / 2, dy: lineWidth / 2)
             context.stroke(Path(outline), with: .color(.white), lineWidth: lineWidth)
+        }
+    }
+}
+
+/// Center lines of the slot while the photo is panned; a line turns orange where the photo is centered on it.
+private struct CenterLines: View {
+    let centeredX: Bool
+    let centeredY: Bool
+
+    var body: some View {
+        Canvas { context, size in
+            func line(_ from: CGPoint, _ to: CGPoint, centered: Bool) {
+                var path = Path()
+                path.move(to: from)
+                path.addLine(to: to)
+                if centered {
+                    context.stroke(path, with: .color(Color(red: 0.95, green: 0.28, blue: 0.13)), lineWidth: 1)
+                } else {
+                    context.stroke(path, with: .color(.black.opacity(0.3)), lineWidth: 2)
+                    context.stroke(path, with: .color(.white.opacity(0.8)), lineWidth: 1)
+                }
+            }
+            line(CGPoint(x: size.width / 2, y: 0), CGPoint(x: size.width / 2, y: size.height), centered: centeredX)
+            line(CGPoint(x: 0, y: size.height / 2), CGPoint(x: size.width, y: size.height / 2), centered: centeredY)
         }
     }
 }
