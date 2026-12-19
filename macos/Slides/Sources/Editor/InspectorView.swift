@@ -122,7 +122,7 @@ private struct TextCard: View {
 }
 
 /// Number entry that commits on Return or when it loses focus. Empty commits `nil`.
-private struct NumberField: View {
+struct NumberField: View {
     var icon: String?
     let value: Double?
     let placeholder: String
