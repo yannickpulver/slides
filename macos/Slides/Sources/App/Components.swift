@@ -82,10 +82,10 @@ struct PixelSlider: View {
         Row(label: label) {
             Slider(value: Binding(get: { value }, set: { onChange($0.rounded()) }), in: range)
                 .controlSize(.small)
-            Text("\(Int(value)) px")
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .frame(width: 48, alignment: .trailing)
+            NumberField(value: value, placeholder: "0", suffix: "px", help: "\(label) in pixels, \(Int(range.lowerBound))–\(Int(range.upperBound))") { value in
+                onChange(min(max((value ?? range.lowerBound).rounded(), range.lowerBound), range.upperBound))
+            }
+            .frame(width: 64)
         }
     }
 }
