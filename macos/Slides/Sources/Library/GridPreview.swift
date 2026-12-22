@@ -3,37 +3,32 @@ import SlidesCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Planned projects and placeholders before the latest Instagram posts, cut to 3:4 tiles like the profile grid.
-/// A project shows its cover, the first slide, as Instagram does for a carousel. Pinned posts stay
-/// in front, like on the profile; only the planned tiles can be dragged around.
+/// The planned tiles before the latest Instagram posts, cut to 3:4 like the profile grid.
+/// A project shows its cover, the first slide, as Instagram does for a carousel; images added in Gridline
+/// show as they are. Pinned posts stay in front, like on the profile; only the planned tiles can be dragged around.
 /// Shows the sign-in until Instagram is connected.
 struct GridPreview: View {
-    /// Added to the grid, the last added first.
-    let projects: [ProjectSummary]
-    let placeholders: [UUID]
+    let plan: GridPlan
+    let projects: [UUID: ProjectSummary]
+    let schedule: PostSchedule
     let instagram: Instagram
     let onOpen: (ProjectSummary) -> Void
-    let onRemove: (ProjectSummary) -> Void
-    let onRemovePlaceholder: (UUID) -> Void
-    let onAddPlaceholder: () -> Void
     /// Whether the grid panel is open.
     let shown: Bool
-    /// Puts a project dragged in from the overview on the grid.
-    let onAdd: (UUID) -> Void
 
-    /// The planned tiles' order after dragging, as keys: `project:<id>` or `placeholder:<id>`.
-    @AppStorage("gridOrder") private var savedOrder = ""
-    /// The planned tile being dragged, and the tile under the pointer while it is over the grid.
-    @State private var dragging: String?
-    @State private var hovered: String?
+    /// The planned tile being dragged, and the tile under the pointer while something is dragged over the grid.
+    @State private var dragging: UUID?
+    @State private var hovered: UUID?
     @State private var editingPinned = false
     /// Something is dragged over the grid.
     @State private var dropTargeted = false
 
-    /// What a dragged project carries, from the grid and from the overview.
+    /// What a project dragged in from the overview carries.
     static func dragKey(_ id: UUID) -> String { "project:\(id.uuidString)" }
-    private static func key(_ project: ProjectSummary) -> String { dragKey(project.id) }
-    private static func key(_ placeholder: UUID) -> String { "placeholder:\(placeholder.uuidString)" }
+
+    static func projectID(_ key: String) -> UUID? {
+        key.hasPrefix("project:") ? UUID(uuidString: String(key.dropFirst("project:".count))) : nil
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -45,6 +40,13 @@ struct GridPreview: View {
         }
         .frame(maxHeight: .infinity)
         .task(id: instagram.status == .signedIn) { await instagram.refresh() }
+        // Picks up changes from Gridline on other devices while the grid is on screen.
+        .task(id: shown && instagram.status == .signedIn) {
+            while shown, instagram.status == .signedIn, !Task.isCancelled {
+                if NSApp.occlusionState.contains(.visible) { plan.sync() }
+                try? await Task.sleep(for: .seconds(10))
+            }
+        }
         .sheet(isPresented: $editingPinned) {
             PinnedPostsSheet(instagram: instagram)
         }
@@ -58,7 +60,7 @@ struct GridPreview: View {
                 }
                 ToolbarSpacer(.flexible)
                 ToolbarItem(placement: .primaryAction) {
-                    Button(action: onAddPlaceholder) {
+                    Button { plan.change { $0.addPlaceholder() } } label: {
                         Label { Text("Add Placeholder") } icon: { TablerIcon("square-plus", size: 18) }
                     }
                     .help("Add an empty spot for a post that isn't made yet")
@@ -66,11 +68,13 @@ struct GridPreview: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
-                        Button("Refresh") { Task { await instagram.refresh() } }
+                        if plan.linked { Text("Synced with Gridline") }
+                        Button("Refresh") {
+                            plan.sync()
+                            Task { await instagram.refresh() }
+                        }
                             .disabled(instagram.loading)
                         Button("Pinned Posts…") { editingPinned = true }
-                        Button("Reset Order") { savedOrder = "" }
-                            .disabled(savedOrder.isEmpty)
                         Divider()
                         Button("Sign Out", action: instagram.signOut)
                     } label: {
@@ -89,7 +93,7 @@ struct GridPreview: View {
     private var grid: some View {
         VStack(spacing: 0) {
             ScrollView {
-                if projects.isEmpty && placeholders.isEmpty {
+                if plan.grid.visible.isEmpty {
                     Text("Drag a project here to see its cover in your grid.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -98,20 +102,21 @@ struct GridPreview: View {
                 }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
                     ForEach(instagram.posts.filter(\.pinned)) { PostTile(post: $0) }
-                    let planned = Dictionary(projects.map { (Self.key($0), $0) }, uniquingKeysWith: { first, _ in first })
-                    ForEach(plannedKeys, id: \.self) { key in
-                        plannedTile(key, projects: planned)
+                    ForEach(plan.grid.visible) { tile in
+                        plannedTile(tile)
                             // The dragged tile stays as a faint gap where it would land.
-                            .opacity(dragging == key && hovered != nil ? 0.3 : 1)
+                            .opacity(dragging == tile.id && hovered != nil ? 0.3 : 1)
+                            // A project from the overview takes the place of an image or placeholder.
+                            .overlay(Rectangle().strokeBorder(Color.accentColor, lineWidth: dragging == nil && hovered == tile.id && tile.project == nil ? 3 : 0))
                             .onDrag {
-                                dragging = key
-                                return NSItemProvider(object: key as NSString)
+                                dragging = tile.id
+                                return NSItemProvider(object: "tile:\(tile.id.uuidString)" as NSString)
                             }
-                            .onDrop(of: [.text], delegate: ReorderDrop(target: key, dragging: $dragging, hovered: $hovered, move: move, place: place))
+                            .onDrop(of: [.text], delegate: ReorderDrop(target: tile.id, dragging: $dragging, hovered: $hovered, move: move, place: place))
                     }
                     ForEach(instagram.posts.filter { !$0.pinned }) { PostTile(post: $0) }
                 }
-                if let error = instagram.error {
+                if let error = instagram.error ?? plan.error {
                     Text(error).font(.caption).foregroundStyle(.secondary).padding(12)
                 }
             }
@@ -120,7 +125,7 @@ struct GridPreview: View {
                 let fromGrid = dragging != nil
                 dragging = nil
                 hovered = nil
-                return fromGrid || Self.loadKey(providers) { place($0, before: nil) }
+                return fromGrid || Self.loadKey(providers) { place($0, on: nil) }
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 6)
@@ -140,46 +145,37 @@ struct GridPreview: View {
         return true
     }
 
-    /// Puts a project from the overview in front of `target`, or on top without one. One already on the grid moves there.
-    private func place(_ key: String, before target: String?) {
-        guard key.hasPrefix("project:"), let id = UUID(uuidString: String(key.dropFirst("project:".count))) else { return }
-        if !plannedKeys.contains(key) { onAdd(id) }
-        var order = plannedKeys.filter { $0 != key }
-        order.insert(key, at: target.flatMap { order.firstIndex(of: $0) } ?? 0)
-        withAnimation(.snappy) { savedOrder = order.joined(separator: ",") }
+    /// Puts a project from the overview on the tile it was dropped on, or on top without one.
+    private func place(_ key: String, on target: UUID?) {
+        guard let project = Self.projectID(key), projects[project] != nil else { return }
+        withAnimation(.snappy) { plan.change { $0.place(project: project, on: target) } }
+    }
+
+    private func move(_ tile: UUID, to target: UUID) {
+        plan.change { $0.move(tile, to: target) }
     }
 
     @ViewBuilder
-    private func plannedTile(_ key: String, projects: [String: ProjectSummary]) -> some View {
-        if let project = projects[key] {
-            ProjectTile(project: project)
+    private func plannedTile(_ tile: PlannedTile) -> some View {
+        if let project = tile.project.flatMap({ projects[$0] }) {
+            ProjectTile(project: project, schedule: schedule)
                 .onTapGesture { onOpen(project) }
                 .contextMenu {
                     Button("Open") { onOpen(project) }
-                    Button("Remove from Grid") { onRemove(project) }
+                    Button("Remove from Grid") { plan.change { $0.remove(tile.id) } }
                 }
-        } else if let id = placeholders.first(where: { Self.key($0) == key }) {
+        } else if let url = tile.url.flatMap(URL.init(string:)) {
+            ImageTile(url: url)
+                .help("Added in Gridline")
+                .contextMenu {
+                    Button("Remove from Grid") { plan.change { $0.remove(tile.id) } }
+                }
+        } else {
             PlaceholderTile()
                 .contextMenu {
-                    Button("Remove Placeholder") { onRemovePlaceholder(id) }
+                    Button("Remove Placeholder") { plan.change { $0.remove(tile.id) } }
                 }
         }
-    }
-
-    /// Planned tiles in order: the dragged arrangement, with new ones in front of it.
-    private var plannedKeys: [String] {
-        let present = placeholders.map(Self.key) + projects.map(Self.key)
-        let saved = savedOrder.split(separator: ",").map(String.init).filter(present.contains)
-        return present.filter { !saved.contains($0) } + saved
-    }
-
-    /// Puts the dragged tile in place of the one under it.
-    private func move(_ key: String, to target: String) {
-        var order = plannedKeys
-        guard key != target, let from = order.firstIndex(of: key), let to = order.firstIndex(of: target) else { return }
-        order.remove(at: from)
-        order.insert(key, at: to)
-        savedOrder = order.joined(separator: ",")
     }
 
     private var account: some View {
@@ -238,6 +234,7 @@ struct GridPreview: View {
 /// A project's cover, cut to 3:4 like Instagram crops it. Click to open the project.
 private struct ProjectTile: View {
     let project: ProjectSummary
+    let schedule: PostSchedule
 
     @State private var hovering = false
 
@@ -252,10 +249,20 @@ private struct ProjectTile: View {
                 }
             }
             .clipped()
+            .overlay(alignment: .topTrailing) {
+                if schedule.dates[project.id] != nil {
+                    // Many covers have a white border, so the icon brings its own background.
+                    TablerIcon("clock", size: 14)
+                        .foregroundStyle(schedule.missed(project.id) ? .orange : .white)
+                        .padding(3)
+                        .background(.black.opacity(0.6), in: Circle())
+                        .padding(4)
+                }
+            }
             .overlay(Rectangle().strokeBorder(Color.accentColor, lineWidth: hovering ? 3 : 0))
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
-            .help(project.name)
+            .help([project.name, schedule.help(for: project.id)].compactMap(\.self).joined(separator: "\n"))
     }
 }
 
@@ -271,21 +278,31 @@ private struct PlaceholderTile: View {
     }
 }
 
-/// One Instagram post, cut to 3:4. Double-click opens it on Instagram.
-private struct PostTile: View {
-    let post: Instagram.Post
+/// An image from the web, cut to 3:4.
+private struct ImageTile: View {
+    let url: URL
 
     var body: some View {
         Color.clear
             .aspectRatio(3.0 / 4.0, contentMode: .fit)
             .overlay {
-                AsyncImage(url: post.imageURL) { image in
+                AsyncImage(url: url) { image in
                     image.resizable().scaledToFill()
                 } placeholder: {
                     Rectangle().fill(.quaternary)
                 }
             }
             .clipped()
+            .contentShape(Rectangle())
+    }
+}
+
+/// One Instagram post. Double-click opens it on Instagram.
+private struct PostTile: View {
+    let post: Instagram.Post
+
+    var body: some View {
+        ImageTile(url: post.imageURL)
             .overlay(alignment: .topTrailing) {
                 if post.pinned {
                     TablerIcon("pin", size: 14)
@@ -347,12 +364,12 @@ private struct PinnedPostsSheet: View {
 
 /// Moves the dragged tile as soon as it is over another planned tile, so the others slide aside while dragging.
 private struct ReorderDrop: DropDelegate {
-    let target: String
-    @Binding var dragging: String?
-    @Binding var hovered: String?
-    let move: (String, String) -> Void
+    let target: UUID
+    @Binding var dragging: UUID?
+    @Binding var hovered: UUID?
+    let move: (UUID, UUID) -> Void
     /// A project from the overview dropped on this tile.
-    let place: (String, String?) -> Void
+    let place: (String, UUID?) -> Void
 
     func dropEntered(info: DropInfo) {
         hovered = target

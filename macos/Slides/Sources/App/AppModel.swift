@@ -8,13 +8,13 @@ import SlidesCore
 @Observable
 final class AppModel {
     let library: ProjectLibrary
-    let instagram = Instagram()
-    /// Projects planned for the Instagram grid, the last added first.
-    private(set) var gridIDs: [UUID] = UserDefaults.standard.stringArray(forKey: "gridProjects")?.compactMap(UUID.init(uuidString:)) ?? []
-    /// Empty spots in the grid for posts that aren't made yet, the last added first.
-    private(set) var gridPlaceholders: [UUID] = UserDefaults.standard.stringArray(forKey: "gridPlaceholders")?.compactMap(UUID.init(uuidString:)) ?? []
+    let instagram: Instagram
+    /// What is planned for the Instagram grid, shared with Gridline.
+    let plan: GridPlan
     /// Projects already on Instagram. They move to their own section below the others.
-    private(set) var postedIDs: Set<UUID> = Set(UserDefaults.standard.stringArray(forKey: "postedProjects")?.compactMap(UUID.init(uuidString:)) ?? [])
+    private(set) var postedIDs: Set<UUID> = Set(AppModel.defaults.stringArray(forKey: "postedProjects")?.compactMap(UUID.init(uuidString:)) ?? [])
+    /// Projects scheduled on Instagram. They move to Posted once their post is out.
+    private(set) var schedule = PostSchedule(dates: AppModel.savedSchedule)
     private(set) var projects: [ProjectSummary] = []
     private(set) var editor: EditorModel?
     @ObservationIgnored private var mcp: MCPServer?
@@ -22,10 +22,21 @@ final class AppModel {
     init(library: ProjectLibrary = AppModel.defaultLibrary) {
         self.library = library
         try? FileManager.default.createDirectory(at: library.root, withIntermediateDirectories: true)
+        let projects = library.list()
+        instagram = Instagram(defaults: Self.defaults)
+        plan = GridPlan(defaults: Self.defaults, instagram: instagram, projects: Set(projects.map(\.id)))
+        plan.covers = { [weak self] in
+            Dictionary((self?.projects ?? []).compactMap { project in project.coverFingerprint.map { (project.id, $0) } }, uniquingKeysWith: { first, _ in first })
+        }
+        plan.renderCover = { [weak self] in await self?.renderCover(of: $0) }
+        instagram.onSignOut = { [weak plan] in plan?.unlink() }
+        instagram.onPinned = { [weak plan] in plan?.sync() }
+        instagram.onPosts = { [weak self] in self?.markPublished(posts: $0, loadedAt: $1) }
         refresh()
         let tools = MCPProtocol(tools: SlidesTools(app: self))
         mcp = MCPServer { await tools.handle($0) }
         mcp?.start()
+        watchSchedule()
         #if DEBUG
             // `SLIDES_OPEN_PROJECT=<path to .slides folder>` opens a project at launch, for screenshots.
             if let path = ProcessInfo.processInfo.environment["SLIDES_OPEN_PROJECT"],
@@ -42,6 +53,18 @@ final class AppModel {
         #endif
     }
 
+    #if DEBUG
+        /// `SLIDES_LIBRARY` runs also keep their settings apart from the real ones.
+        nonisolated static let isTestRun = ProcessInfo.processInfo.environment["SLIDES_LIBRARY"] != nil
+    #endif
+
+    private static var defaults: UserDefaults {
+        #if DEBUG
+            if isTestRun, let test = UserDefaults(suiteName: "com.yannickpulver.slides.test") { return test }
+        #endif
+        return .standard
+    }
+
     private static var defaultLibrary: ProjectLibrary {
         #if DEBUG
             // `SLIDES_LIBRARY=<folder>` keeps test runs out of the real projects.
@@ -54,6 +77,8 @@ final class AppModel {
 
     func refresh() {
         projects = library.list()
+        // A changed first slide is a new cover in Gridline.
+        plan.sync()
     }
 
     func newProject() {
@@ -101,49 +126,93 @@ final class AppModel {
     }
 
     func delete(_ summary: ProjectSummary) {
-        try? library.trash(summary.url)
+        guard (try? library.trash(summary.url)) != nil else { return }
+        setDate(nil, for: summary.id)
+        plan.change { $0.remove(project: summary.id) }
         refresh()
     }
 
-    /// The planned projects that still exist, the last added first.
-    var gridProjects: [ProjectSummary] {
-        gridIDs.compactMap { id in projects.first { $0.id == id } }
-    }
-
-    /// Adds a project to the grid, on top, or takes it off.
+    /// Adds a project to the grid, on top or where its date puts it, or takes it off.
     func toggleGrid(_ summary: ProjectSummary) {
-        if let index = gridIDs.firstIndex(of: summary.id) {
-            gridIDs.remove(at: index)
-        } else {
-            gridIDs.insert(summary.id, at: 0)
+        plan.change { grid in
+            if grid.projects.contains(summary.id) {
+                grid.remove(project: summary.id)
+            } else if schedule.dates[summary.id] != nil {
+                grid.place(project: summary.id, scheduled: schedule.dates)
+            } else {
+                grid.place(project: summary.id)
+            }
         }
-        UserDefaults.standard.set(gridIDs.map(\.uuidString), forKey: "gridProjects")
     }
 
-    /// Puts a project on the grid, on top, unless it is there already.
-    func addToGrid(_ id: UUID) {
-        guard !gridIDs.contains(id), projects.contains(where: { $0.id == id }) else { return }
-        gridIDs.insert(id, at: 0)
-        UserDefaults.standard.set(gridIDs.map(\.uuidString), forKey: "gridProjects")
+    /// The first slide's first frame as JPEG, as large as Gridline keeps images: 2x, 1536 × 2048 for 3:4.
+    private func renderCover(of id: UUID) async -> Data? {
+        guard let summary = projects.first(where: { $0.id == id }), let project = try? library.load(summary.url) else { return nil }
+        let library = library
+        let exporter = Exporter(project: project, scale: 2) { library.mediaURL($0, in: summary.url) }
+        return await exporter.render(slideAt: 0).first.flatMap(Exporter.jpegData)
     }
 
     /// Marks a project as posted, which also takes it off the grid, or as not posted.
     func togglePosted(_ summary: ProjectSummary) {
-        if postedIDs.remove(summary.id) == nil {
-            postedIDs.insert(summary.id)
-            if gridIDs.contains(summary.id) { toggleGrid(summary) }
+        setPosted(!postedIDs.contains(summary.id), [summary.id])
+    }
+
+    private func setPosted(_ posted: Bool, _ projects: Set<UUID>) {
+        if posted {
+            postedIDs.formUnion(projects)
+            for project in projects { setDate(nil, for: project) }
+            plan.change { grid in for project in projects { grid.remove(project: project) } }
+        } else {
+            postedIDs.subtract(projects)
         }
-        UserDefaults.standard.set(postedIDs.map(\.uuidString), forKey: "postedProjects")
+        Self.defaults.set(postedIDs.map(\.uuidString), forKey: "postedProjects")
     }
 
-    func addPlaceholder() {
-        gridPlaceholders.insert(UUID(), at: 0)
-        UserDefaults.standard.set(gridPlaceholders.map(\.uuidString), forKey: "gridPlaceholders")
+    // MARK: - Schedule
+
+    /// Notes when Instagram publishes a project and puts it in that order on the grid, or that it's no longer scheduled.
+    func schedule(_ summary: ProjectSummary, at date: Date?) {
+        if date != nil, postedIDs.contains(summary.id) { setPosted(false, [summary.id]) }
+        setDate(date, for: summary.id)
+        plan.change { $0.place(project: summary.id, scheduled: schedule.dates) }
+        // It may be out already.
+        Task { await checkSchedule() }
     }
 
-    func removePlaceholder(_ id: UUID) {
-        gridPlaceholders.removeAll { $0 == id }
-        UserDefaults.standard.set(gridPlaceholders.map(\.uuidString), forKey: "gridPlaceholders")
+    private func setDate(_ date: Date?, for project: UUID) {
+        schedule.set(date, for: project)
+        saveSchedule()
+    }
+
+    private func saveSchedule() {
+        Self.defaults.set(Dictionary(uniqueKeysWithValues: schedule.dates.map { ($0.key.uuidString, $0.value) }), forKey: "scheduledProjects")
+    }
+
+    private static var savedSchedule: [UUID: Date] {
+        let saved = defaults.dictionary(forKey: "scheduledProjects") as? [String: Date] ?? [:]
+        return Dictionary(uniqueKeysWithValues: saved.compactMap { id, date in UUID(uuidString: id).map { ($0, date) } })
+    }
+
+    /// Asks Instagram at launch and whenever a date passes, until the post is there or an hour is over.
+    private func watchSchedule() {
+        Task { [weak self] in
+            while let self {
+                await checkSchedule()
+                try? await Task.sleep(for: .seconds(120))
+            }
+        }
+    }
+
+    private func checkSchedule() async {
+        if schedule.needsCheck() { await instagram.refresh() }
+    }
+
+    private func markPublished(posts: [Date], loadedAt: Date) {
+        let published = schedule.check(posts: posts, at: loadedAt)
+        guard !published.isEmpty else { return }
+        saveSchedule()
+        setPosted(true, published)
     }
 
     func revealInFinder(_ summary: ProjectSummary) {

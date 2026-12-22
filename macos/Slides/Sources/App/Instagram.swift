@@ -37,13 +37,25 @@ final class Instagram {
     private(set) var account: Account?
     private(set) var posts: [Post] = []
     private(set) var pinned: [PinnedPost]
+    /// Whether the pinned posts changed here and aren't in Gridline yet.
+    var pinnedPending: Bool {
+        get { defaults.bool(forKey: Keys.pinnedPending) }
+        set { defaults.set(newValue, forKey: Keys.pinnedPending) }
+    }
     private(set) var loading = false
     var error: String?
+    @ObservationIgnored var onSignOut: () -> Void = {}
+    @ObservationIgnored var onPinned: () -> Void = {}
+    /// Gets the times the latest posts went live and when they were loaded.
+    @ObservationIgnored var onPosts: ([Date], Date) -> Void = { _, _ in }
+
+    /// The sign-in's access token, which also proves to Gridline whose grid this is.
+    var token: String? { defaults.string(forKey: Keys.token) }
 
     @ObservationIgnored private var signIn: Task<Void, Never>?
     @ObservationIgnored private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults) {
         self.defaults = defaults
         status = defaults.string(forKey: Keys.token) == nil ? .signedOut : .signedIn
         pinned = defaults.data(forKey: Keys.pinned).flatMap { try? JSONDecoder().decode([PinnedPost].self, from: $0) } ?? []
@@ -88,27 +100,40 @@ final class Instagram {
 
     func signOut() {
         cancelSignIn()
-        for key in [Keys.token, Keys.refreshedAt, Keys.feed, Keys.pinned] { defaults.removeObject(forKey: key) }
+        for key in [Keys.token, Keys.refreshedAt, Keys.feed, Keys.pinned, Keys.pinnedPending] { defaults.removeObject(forKey: key) }
         account = nil
         posts = []
         pinned = []
         error = nil
+        onSignOut()
     }
 
     /// Loads the account and the latest posts; keeps the last ones when Instagram fails.
     func refresh() async {
-        guard let stored = defaults.string(forKey: Keys.token), !loading else { return }
+        guard !loading else { return }
         loading = true
         defer { loading = false }
+        var shown: [PinnedPost]
+        repeat {
+            shown = pinned
+            await load()
+            // Changed while loading, by the user or another device
+        } while shown != pinned && token != nil
+    }
+
+    private func load() async {
+        guard let stored = token else { return }
+        let now = Date()
         do {
             let token = try await refreshedToken(stored)
             async let account = Self.fetchAccount(token: token)
             async let posts = Self.fetchPosts(token: token, pinned: pinned)
-            let feed = try await Feed(account: account, posts: posts)
+            let feed = try await Feed(account: account, posts: posts.shown)
             self.account = feed.account
             self.posts = feed.posts
             defaults.set(try? JSONEncoder().encode(feed), forKey: Keys.feed)
             error = nil
+            onPosts(try await posts.times, now)
         } catch GraphError.loginExpired {
             signOut()
             error = "The Instagram sign-in expired. Please sign in again."
@@ -128,16 +153,34 @@ final class Instagram {
         var found: [PinnedPost] = []
         if !shortcodes.isEmpty, let token = defaults.string(forKey: Keys.token) {
             loading = true
-            let ids = (try? await Self.findPosts(shortcodes, token: token)) ?? [:]
+            let ids = try? await Self.findPosts(shortcodes, token: token)
             loading = false
+            guard let ids else {
+                // Saving none would unpin them on every device.
+                error = "Couldn't look up the pinned posts. Please try again."
+                return shortcodes.count
+            }
             found = shortcodes.compactMap { code in ids[code].map { PinnedPost(shortcode: code, mediaID: $0) } }
         }
-        pinned = found
-        defaults.set(try? JSONEncoder().encode(found), forKey: Keys.pinned)
+        save(pinned: found)
+        pinnedPending = true
+        onPinned()
         await refresh()
         let missing = links.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count - found.count
         if missing > 0 { error = "Couldn't find \(missing) of the pinned posts on your account." }
         return missing
+    }
+
+    /// Takes over the pinned posts set on another device.
+    func takePinned(_ posts: [PinnedPost]) {
+        guard posts != pinned else { return }
+        save(pinned: posts)
+        Task { await refresh() }
+    }
+
+    private func save(pinned posts: [PinnedPost]) {
+        pinned = posts
+        defaults.set(try? JSONEncoder().encode(posts), forKey: Keys.pinned)
     }
 
     /// `https://www.instagram.com/p/ABC123/?igsh=…` or just `ABC123` → `ABC123`.
@@ -150,10 +193,17 @@ final class Instagram {
     // MARK: - Requests
 
     private static let appID = "1797906374484097"
-    private static let authURL = URL(string: "https://aoxsydhimisbhutqcxyc.supabase.co/functions/v1/instagram-auth")!
-    private static let graphURL = URL(string: "https://graph.instagram.com")!
+    private static let authURL = Gridline.url.appending(path: "functions/v1/instagram-auth")
+    private static let graphURL: URL = {
+        #if DEBUG
+            if let test = Gridline.testBackend { return test.appending(path: "graph") }
+        #endif
+        return URL(string: "https://graph.instagram.com")!
+    }()
     /// As many as Instagram shows in the first rows of the profile, next to the cover.
     private static let postCount = 17
+    /// More than the grid shows, to find scheduled posts that went live while Slides wasn't running.
+    private static let loadedPosts = 50
 
     private static func loginURL(state: String) -> URL {
         var components = URLComponents(string: "https://www.instagram.com/oauth/authorize")!
@@ -204,6 +254,8 @@ final class Instagram {
         let thumbnail_url: URL?
         let permalink: URL?
         let shortcode: String?
+        /// When it went live, like `2026-09-26T22:36:43+0000`.
+        let timestamp: String?
 
         var post: Post? {
             // A video's media_url is the video itself; the grid shows its cover.
@@ -218,13 +270,13 @@ final class Instagram {
         let paging: Paging?
     }
 
-    private static let mediaFields = "id,media_type,media_url,thumbnail_url,permalink"
+    private static let mediaFields = "id,media_type,media_url,thumbnail_url,permalink,timestamp"
 
-    /// Pinned posts first, like on the profile, then the latest ones.
-    private static func fetchPosts(token: String, pinned: [PinnedPost]) async throws -> [Post] {
+    /// The posts for the grid, pinned ones first, like on the profile, and the times the latest posts went live.
+    private static func fetchPosts(token: String, pinned: [PinnedPost]) async throws -> (shown: [Post], times: [Date]) {
         let page = try await graph(Page.self, path: "me/media", token: token, [
             .init(name: "fields", value: mediaFields),
-            .init(name: "limit", value: String(postCount)),
+            .init(name: "limit", value: String(loadedPosts)),
         ])
         var pinnedPosts: [Post] = []
         for post in pinned {
@@ -234,8 +286,9 @@ final class Instagram {
             item.pinned = true
             pinnedPosts.append(item)
         }
-        let latest = page.data.compactMap(\.post).filter { post in !pinnedPosts.contains { $0.id == post.id } }
-        return pinnedPosts + latest
+        let latest = page.data.prefix(postCount).compactMap(\.post).filter { post in !pinnedPosts.contains { $0.id == post.id } }
+        let times = page.data.compactMap { $0.timestamp.flatMap { try? Date($0, strategy: .iso8601) } }
+        return (pinnedPosts + latest, times)
     }
 
     /// Media IDs by shortcode. The API can't look a post up by its link, so this pages through the posts.
@@ -289,5 +342,6 @@ final class Instagram {
         static let refreshedAt = "instagramTokenRefreshedAt"
         static let feed = "instagramFeed"
         static let pinned = "instagramPinned"
+        static let pinnedPending = "instagramPinnedPending"
     }
 }

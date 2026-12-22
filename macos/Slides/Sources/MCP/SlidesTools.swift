@@ -17,19 +17,26 @@ struct SlidesTools {
     Free photos sit on top too, placed anywhere like text, always shown whole, with an optional photo frame. \
     Free text and free photos share one back-to-front order (order in get_project); arrange moves an item in it. \
     Most tools need an open project: call open_project or create_project first. \
-    Use render_slide to see the result.
+    Use render_slide to see the result. \
+    schedule_project notes when Instagram publishes a project; it doesn't post anything itself.
     """
 
     // MARK: - Definitions
 
     static let definitions: [[String: Any]] = [
-        tool("list_projects", "Lists all projects, newest first.", readOnly: true),
+        tool("list_projects", "Lists all projects, newest first, with the time they're scheduled for on Instagram and whether they're posted.", readOnly: true),
         tool("open_project", "Opens a project in the editor.", ["project": projectArg], required: ["project"]),
         tool("create_project", "Creates a project with one empty slide and opens it.", [
             "name": string("Project name. Default: \"Project <date>\"."),
         ]),
         tool("close_project", "Saves the open project and goes back to the project list."),
         tool("delete_project", "Moves a project to the Trash.", ["project": projectArg], required: ["project"]),
+        tool("schedule_project", "Notes that a project is scheduled on Instagram, or moved to another time. Doesn't schedule the post itself: call it once Instagram has confirmed. Puts the project in that order on the Instagram grid, and marks it as posted once a post is live around that time. Exported files carry their project's id in the extended attribute \(ExportOrigin.attribute).", [
+            "project": projectArg,
+            "date": string("When Instagram publishes it, in this Mac's time zone, e.g. 2026-12-24T18:30, or with an offset, e.g. 2026-12-24T17:30:00Z."),
+            "account": string("Instagram username it's scheduled on. Fails if Slides is signed in to another one, whose grid this isn't."),
+        ], required: ["project", "date"]),
+        tool("unschedule_project", "Notes that a project is no longer scheduled on Instagram. It stays on the grid.", ["project": projectArg], required: ["project"]),
         tool("get_project", "The open project: name, caption, format, selected slide and every slide with its photos and style.", readOnly: true),
         tool("update_project", "Renames the open project, changes its format or sets the post caption.", [
             "name": string("New name."),
@@ -179,6 +186,8 @@ struct SlidesTools {
                     "frames": project.frameCount,
                     "modified": project.modified.ISO8601Format(),
                     "open": project.url == openURL,
+                    "posted": app.postedIDs.contains(project.id),
+                    "scheduled": app.schedule.dates[project.id].map(Self.local) ?? NSNull(),
                 ] as [String: Any]
             })
 
@@ -204,6 +213,23 @@ struct SlidesTools {
             if app.editor?.url == summary.url { app.close() }
             app.delete(summary)
             return text("Moved \"\(summary.name)\" to the Trash.")
+
+        case "schedule_project":
+            let summary = try project(args)
+            guard let date = args.string("date").flatMap(Self.date) else { throw ToolError("date must look like 2026-12-24T18:30.") }
+            if let account = args.string("account")?.trimmingCharacters(in: CharacterSet(charactersIn: "@ ")),
+               let own = app.instagram.account?.username, account.caseInsensitiveCompare(own) != .orderedSame {
+                throw ToolError("Slides is signed in to Instagram as @\(own), not @\(account), so \"\(summary.name)\" stays as it is.")
+            }
+            app.schedule(summary, at: date)
+            let signedOut = app.instagram.token == nil ? " Slides isn't signed in to Instagram, so it can't mark it as posted by itself." : ""
+            return text("\"\(summary.name)\" is scheduled for \(Self.local(date)).\(signedOut)")
+
+        case "unschedule_project":
+            let summary = try project(args)
+            guard app.schedule.dates[summary.id] != nil else { return text("\"\(summary.name)\" wasn't scheduled.") }
+            app.schedule(summary, at: nil)
+            return text("\"\(summary.name)\" is no longer scheduled.")
 
         case "get_project":
             return try projectState()
@@ -472,11 +498,12 @@ struct SlidesTools {
 
     private func project(_ args: Arguments) throws -> ProjectSummary {
         app.refresh()
-        guard let key = args.string("project"),
-              let summary = app.projects.first(where: { $0.id.uuidString.caseInsensitiveCompare(key) == .orderedSame })
-              ?? app.projects.first(where: { $0.name == key }) else {
-            throw ToolError("No project \(args.string("project") ?? "") found. Call list_projects.")
+        let key = args.string("project") ?? ""
+        let named = app.projects.filter { $0.name == key }
+        guard let summary = app.projects.first(where: { $0.id.uuidString.caseInsensitiveCompare(key) == .orderedSame }) ?? named.first else {
+            throw ToolError("No project \(key) found. Call list_projects.")
         }
+        if named.count > 1 { throw ToolError("\(named.count) projects are named \(key). Use the id from list_projects.") }
         return summary
     }
 
@@ -564,6 +591,22 @@ struct SlidesTools {
             if let opacity = args.double("opacity") { box.opacity = min(max(opacity, 0), 100) }
             if let angle = args.double("angle") { box.angle = min(max(angle, -180), 180) }
         }
+    }
+
+    /// `2026-12-24T18:30` in this Mac's time zone, or a full ISO 8601 date with an offset.
+    private static func date(_ string: String) -> Date? {
+        if let date = try? Date(string, strategy: .iso8601) { return date }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        for format in ["yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd'T'HH:mm:ss"] {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: string) { return date }
+        }
+        return nil
+    }
+
+    private static func local(_ date: Date) -> String {
+        date.formatted(Date.ISO8601FormatStyle(timeZone: .current))
     }
 
     private func slotIndex(_ number: Int?, in slide: Slide) throws -> Int {

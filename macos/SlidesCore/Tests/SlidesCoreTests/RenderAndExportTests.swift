@@ -268,6 +268,11 @@ struct ExportTests {
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 
         let urls = try await Exporter(project: project, scale: 1) { _ in photo }.export(to: out) { _ in }
+        // Renamed for posting, a file still says which project it is from.
+        let renamed = out.appending(path: "01.png")
+        try FileManager.default.copyItem(at: urls[0], to: renamed)
+        #expect(ExportOrigin.project(of: renamed) == project.id)
+        try FileManager.default.removeItem(at: renamed)
         #expect(urls.count == 3)
         let dates = urls.map { (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast }
         #expect(dates[0] < dates[1] && dates[1] < dates[2])

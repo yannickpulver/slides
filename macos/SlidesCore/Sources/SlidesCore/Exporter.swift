@@ -68,6 +68,7 @@ public struct Exporter: Sendable {
                     guard let image = renderer.render(part: part) else { throw CocoaError(.fileWriteUnknown) }
                     try Self.writePNG(image, to: url)
                 }
+                ExportOrigin.mark(url, project: project.id)
                 // Slide 1 oldest, each next one second newer.
                 let date = now.addingTimeInterval(Double(written.count) - Double(names.count - 1))
                 try? FileManager.default.setAttributes([.modificationDate: date, .creationDate: date], ofItemAtPath: url.path)
@@ -165,6 +166,13 @@ public struct Exporter: Sendable {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(destination, image, nil)
+        return CGImageDestinationFinalize(destination) ? data as Data : nil
+    }
+
+    public static func jpegData(_ image: CGImage) -> Data? {
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
         return CGImageDestinationFinalize(destination) ? data as Data : nil
     }
 
