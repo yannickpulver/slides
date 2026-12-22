@@ -21,6 +21,7 @@ struct InspectorView: View {
                 LayoutCard(editor: editor, slide: slide)
                 BackgroundCard(editor: editor, slide: slide)
                 PhotoCard(editor: editor, slide: slide)
+                FilmEdgeCard(editor: editor, slide: slide)
                 CameraCard(editor: editor, slide: slide)
                 FreePhotosCard(editor: editor)
                 CaptionCard(editor: editor)
@@ -496,6 +497,7 @@ private struct BackgroundCard: View {
 
 private struct Swatch: View {
     let color: RGB
+    var name: String?
     let selected: Bool
     let action: () -> Void
 
@@ -509,7 +511,7 @@ private struct Swatch: View {
                 .overlay(Circle().strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2))
         }
         .buttonStyle(.plain)
-        .help(color == .white ? "White" : "Black")
+        .help(name ?? (color == .white ? "White" : "Black"))
     }
 }
 
@@ -538,19 +540,47 @@ private struct PhotoCard: View {
                 }
             }
             PixelSlider(label: "Border", value: slide.style.border, range: 0...SlideStyle.maxBorder, onChange: { editor.setBorder($0) })
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Film edge").foregroundStyle(.secondary)
-                Segmented(
-                    segments: [.init(value: nil, title: "None")] + FilmEdge.allCases.map { .init(value: Optional($0), title: $0.name) },
-                    selection: slide.style.filmEdge,
-                    fill: true
-                ) { editor.setFilmEdge($0) }
+            Row(label: "Show crop", labelWidth: nil) {
+                Toggle("", isOn: Binding(get: { slide.style.showCrop }, set: { editor.setShowCrop($0) }))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .help("Whole photo, dimmed, with the crop as a box and thirds. Also in the export.")
             }
-            if let tint = slide.style.filmEdgeTint {
-                Row(label: "Edge color", labelWidth: nil) {
+        }
+    }
+}
+
+/// The film edge around the slide's photos: its style, sizes and color.
+private struct FilmEdgeCard: View {
+    let editor: EditorModel
+    let slide: Slide
+
+    var body: some View {
+        Card(title: "Film Edge", icon: "movie") {
+            Row(label: "Style") {
+                Picker("Film edge", selection: Binding(get: { slide.style.filmEdge }, set: { if $0 != slide.style.filmEdge { editor.setFilmEdge($0) } })) {
+                    Text("None").tag(FilmEdge?.none)
+                    ForEach(FilmEdge.allCases, id: \.self) { Text($0.name).tag(Optional($0)) }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .buttonSizing(.flexible)
+                .frame(width: 110)
+            }
+            if let edge = slide.style.filmEdge, let width = slide.style.filmEdgeThickness {
+                PixelSlider(label: "Width", value: width, range: edge.widthRange, onChange: { editor.setFilmEdgeWidth($0) })
+            }
+            if let foot = slide.style.filmEdgeFootHeight {
+                PixelSlider(label: "Bottom", value: foot, range: FilmEdge.footRange, onChange: { editor.setFilmEdgeFoot($0) })
+            }
+            if let edge = slide.style.filmEdge, let tint = slide.style.filmEdgeTint {
+                Row(label: "Color") {
                     HStack(spacing: 8) {
-                        Swatch(color: .white, selected: tint == .white) { editor.setFilmEdgeColor(.white) }
-                        Swatch(color: .black, selected: tint == .black) { editor.setFilmEdgeColor(.black) }
+                        // Paper and film base stand in for the plain white or black.
+                        let white = edge == .instant ? edge.color : .white, black = edge == .roll ? edge.color : .black
+                        Swatch(color: white, name: "White", selected: tint == white) { editor.setFilmEdgeColor(white) }
+                        Swatch(color: black, name: "Black", selected: tint == black) { editor.setFilmEdgeColor(black) }
                         ColorPicker("Film edge color", selection: Binding(
                             get: { Color(tint) },
                             set: { editor.setFilmEdgeColor(RGB(NSColor($0))) }
@@ -558,13 +588,6 @@ private struct PhotoCard: View {
                         .labelsHidden()
                     }
                 }
-            }
-            Row(label: "Show crop", labelWidth: nil) {
-                Toggle("", isOn: Binding(get: { slide.style.showCrop }, set: { editor.setShowCrop($0) }))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .help("Whole photo, dimmed, with the crop as a box and thirds. Also in the export.")
             }
         }
     }

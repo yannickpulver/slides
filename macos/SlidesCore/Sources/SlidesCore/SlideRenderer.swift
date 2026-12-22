@@ -71,13 +71,15 @@ public final class SlideRenderer {
                 if let media, let image = images[media.file] { sizes[index] = CGSize(width: image.width, height: image.height) }
             }
             let rect = layout.filmEdgeRect(mediaSizes: sizes)
-            if !rect.isEmpty, let mask = FilmEdgeCache.shared.image(edge) {
+            if edge.isFrame {
+                FilmFrame.draw(edge, tint: tint, insets: layout.filmEdgeInsets, frameNumber: layout.frameNumber, in: rect, canvas: layout.canvas, context: context)
+            } else if !rect.isEmpty, let mask = FilmEdgeCache.shared.image(edge) {
                 let maskSize = CGSize(width: mask.width, height: mask.height)
                 // Draw the mask in a layer, then paint the tint over it keeping only the mask's alpha.
                 context.saveGState()
                 context.clip(to: rect)
                 context.beginTransparencyLayer(auxiliaryInfo: nil)
-                for piece in FilmEdge.pieces(maskSize: maskSize, in: rect, frameHeight: layout.format.longSide) {
+                for piece in FilmEdge.pieces(maskSize: maskSize, in: rect, frameHeight: layout.format.longSide, thickness: (slide.style.filmEdgeThickness ?? edge.width) / edge.width) {
                     if let part = mask.cropping(to: piece.source) { Self.draw(part, in: piece.target, context: context) }
                 }
                 context.setBlendMode(.sourceIn)
@@ -212,7 +214,7 @@ extension SlideRenderer {
     /// The frames of `slide`, `height` pixels high, from small decodes of the media.
     /// For the project cover and the start screen. Videos show their poster.
     @concurrent
-    public static func thumbnails(of slide: Slide, format: Format, height: Double, mediaURL: @Sendable (String) -> URL) async -> [CGImage] {
+    public static func thumbnails(of slide: Slide, format: Format, frameNumber: Int = 1, height: Double, mediaURL: @Sendable (String) -> URL) async -> [CGImage] {
         let maxPixelSize = Int(height * 2.5)
         var images: [String: CGImage] = [:]
         for file in Set(slide.slots.compactMap(\.self).map(\.file) + slide.freePhotos.map(\.file)) {
@@ -220,7 +222,7 @@ extension SlideRenderer {
         }
         let background = slide.style.backgroundImage.flatMap { MediaLoader.image(at: mediaURL($0), maxPixelSize: maxPixelSize) }
         let renderer = SlideRenderer(
-            layout: SlideLayout(slide: slide, format: format),
+            layout: SlideLayout(slide: slide, format: format, frameNumber: frameNumber),
             scale: height / format.height,
             images: images,
             background: background

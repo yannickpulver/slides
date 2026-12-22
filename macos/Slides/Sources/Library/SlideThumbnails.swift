@@ -34,7 +34,7 @@ final class SlideThumbnails {
         loading.insert(key)
         let url = project.url
         Task {
-            let images = await SlideRenderer.thumbnails(of: slide, format: project.format, height: Self.pixelHeight) {
+            let images = await SlideRenderer.thumbnails(of: slide, format: project.format, frameNumber: project.slides.frameNumber(of: slide.id), height: Self.pixelHeight) {
                 library.mediaURL($0, in: url)
             }
             loading.remove(key)

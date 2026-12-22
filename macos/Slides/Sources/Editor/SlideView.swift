@@ -8,6 +8,8 @@ import SwiftUI
 struct SlideView: View {
     let slide: Slide
     let format: Format
+    /// Position of the slide's first frame in the carousel.
+    let frameNumber: Int
     var editor: EditorModel?
     let mediaURL: (String) -> URL
 
@@ -15,7 +17,7 @@ struct SlideView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let layout = SlideLayout(slide: slide, format: format)
+            let layout = SlideLayout(slide: slide, format: format, frameNumber: frameNumber)
             let scale = geometry.size.width / layout.canvas.width
             ZStack(alignment: .topLeading) {
                 Rectangle().fill(Color(slide.style.color))
@@ -38,7 +40,27 @@ struct SlideView: View {
                     .allowsHitTesting(editor != nil)
                 }
                 if let edge = slide.style.filmEdge, let tint = slide.style.filmEdgeTint {
-                    FilmEdgeImage(edge: edge, tint: tint, rect: layout.filmEdgeRect(mediaSizes: mediaSizes).scaled(scale), frameHeight: layout.format.longSide * scale)
+                    let rect = layout.filmEdgeRect(mediaSizes: mediaSizes)
+                    if edge.isFrame {
+                        Canvas { context, _ in
+                            context.withCGContext { cg in
+                                cg.translateBy(x: FilmFrame.overlap, y: FilmFrame.overlap)
+                                cg.scaleBy(x: scale, y: scale)
+                                FilmFrame.draw(edge, tint: tint, insets: layout.filmEdgeInsets, frameNumber: frameNumber, in: rect, canvas: layout.canvas, context: cg)
+                            }
+                        }
+                        // A point more on each side; the slide clips it.
+                        .padding(-FilmFrame.overlap)
+                        .allowsHitTesting(false)
+                    } else {
+                        FilmEdgeImage(
+                            edge: edge,
+                            tint: tint,
+                            rect: rect.scaled(scale),
+                            frameHeight: layout.format.longSide * scale,
+                            thickness: (slide.style.filmEdgeThickness ?? edge.width) / edge.width
+                        )
+                    }
                 }
                 FreeItemsDrawing(items: slide.freeItems, scale: scale, hiddenText: editor?.editingTextID, mediaURL: mediaURL)
                 if editor != nil, slide.isPanorama {

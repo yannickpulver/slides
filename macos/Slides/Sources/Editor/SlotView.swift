@@ -567,10 +567,12 @@ struct FilmEdgeImage: View {
     let rect: CGRect
     /// One frame's height in points.
     let frameHeight: Double
+    /// 1 is the mask's own thickness.
+    let thickness: Double
 
     var body: some View {
-        if let url = edge.url, let image = MediaCache.shared.image(for: url, pixels: frameHeight * displayScale) {
-            let pieces = FilmEdge.pieces(maskSize: CGSize(width: image.width, height: image.height), in: rect, frameHeight: frameHeight)
+        if let url = edge.url, let image = MediaCache.shared.image(for: url, pixels: frameHeight * max(thickness, 1) * displayScale) {
+            let pieces = FilmEdge.pieces(maskSize: CGSize(width: image.width, height: image.height), in: rect, frameHeight: frameHeight, thickness: thickness)
             ZStack(alignment: .topLeading) {
                 ForEach(pieces.indices, id: \.self) { index in
                     if let part = image.cropping(to: pieces[index].source) {

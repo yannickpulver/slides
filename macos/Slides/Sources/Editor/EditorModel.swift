@@ -121,7 +121,9 @@ final class EditorModel {
     func setBlur(_ blur: Double) { editSlide(nil, "blur") { $0.style.blur = blur } }
     func setFit(_ fit: Fit) { editSlide { $0.style.fit = fit } }
     /// Picking an edge also picks its own color.
-    func setFilmEdge(_ edge: FilmEdge?) { editSlide { $0.style.filmEdge = edge; $0.style.filmEdgeColor = nil } }
+    func setFilmEdge(_ edge: FilmEdge?) { editSlide { $0.style.choose(edge) } }
+    func setFilmEdgeWidth(_ width: Double) { editSlide(nil, "film-edge-width") { $0.style.filmEdgeWidth = width } }
+    func setFilmEdgeFoot(_ foot: Double) { editSlide(nil, "film-edge-foot") { $0.style.filmEdgeFoot = foot } }
     func setFilmEdgeColor(_ color: RGB) { editSlide(nil, "film-edge-color") { $0.style.filmEdgeColor = color } }
     func setShowCrop(_ on: Bool) { editSlide { $0.style.showCrop = on } }
     func clearBackgroundImage() { editSlide { $0.style.backgroundImage = nil } }
