@@ -48,8 +48,6 @@ cd macos
 tuist install && tuist generate
 ```
 
-To sync with Gridline, put its Supabase public key into `macos/gridline.key` before generating. Without it the planned grid stays on this Mac.
-
 `SlidesCore` holds the model, layout, renderer and export. Its tests run with `swift test` in `macos/SlidesCore`.
 
 A release builds when `VERSION` changes on `main`.

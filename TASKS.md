@@ -111,8 +111,8 @@ No migration of old projects.
 - [x] `GridPlan`: changes show right away, sync afterwards; offline changes stay pending; polls every 10 s while the grid is on screen
 - [x] Drop a project on a placeholder or image to put it there
 - [x] Tested against a mock backend (`SLIDES_BACKEND`): first link, changes from the phone, new cover, offline, delete, move, expired session, account without Gridline
-- [ ] Repo secret `GRIDLINE_SUPABASE_KEY`, otherwise releases don't sync
-- [ ] First sync with the real grid
+- [x] No key in the build: Gridline's `instagram-auth/key` hands it out for the Instagram token
+- [x] First sync with the real grid
 - [ ] Drag and drop checked by hand
 
 ## Scheduled posts

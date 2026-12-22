@@ -18,15 +18,6 @@ let buildVersion: String = {
     return override.isEmpty ? "1" : override
 }()
 
-/// Supabase's public key for Gridline's backend: `TUIST_GRIDLINE_KEY`, or the untracked file `gridline.key` next to this one.
-/// Without it Slides builds fine but keeps the planned grid on this Mac.
-let gridlineKey: String = {
-    let override = Environment.gridlineKey.getString(default: "")
-    if !override.isEmpty { return override }
-    let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("gridline.key")
-    return ((try? String(contentsOf: file, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-}()
-
 let sharedSettings: SettingsDictionary = [
     "MARKETING_VERSION": .string(marketingVersion),
     "CURRENT_PROJECT_VERSION": .string(buildVersion),
@@ -82,7 +73,6 @@ let project = Project(
                 "SUFeedURL": "https://github.com/yannickpulver/slides/releases/latest/download/appcast.xml",
                 "SUPublicEDKey": "tGT29fSlZ7vDkKObxYYT0q20BBewKrfRFQfUBL7oW3o=",
                 "SUEnableAutomaticChecks": true,
-                "GridlineKey": .string(gridlineKey),
             ]),
             sources: ["Slides/Sources/**"],
             resources: ["Slides/Resources/**"],

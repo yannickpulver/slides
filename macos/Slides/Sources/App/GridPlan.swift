@@ -19,11 +19,10 @@ final class GridPlan {
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let instagram: Instagram
-    @ObservationIgnored private let gridline = Gridline()
     @ObservationIgnored private var session: Gridline.Session? {
         didSet {
             defaults.set(session.flatMap { try? JSONEncoder().encode($0) }, forKey: Keys.session)
-            linked = session?.gridlineID != nil
+            linked = session != nil
         }
     }
     @ObservationIgnored private var running: Task<Void, Never>?
@@ -37,7 +36,7 @@ final class GridPlan {
         self.instagram = instagram
         let session = defaults.data(forKey: Keys.session).flatMap { try? JSONDecoder().decode(Gridline.Session.self, from: $0) }
         self.session = session
-        linked = session?.gridlineID != nil
+        linked = session != nil
         grid = defaults.data(forKey: Keys.grid).flatMap { try? JSONDecoder().decode(PlannedGrid.self, from: $0) }
             ?? Self.oldGrid(defaults, projects: projects)
     }
@@ -71,25 +70,23 @@ final class GridPlan {
     }
 
     private func syncOnce() async {
-        guard let gridline, let token = instagram.token, token != unknownToken else { return }
+        guard Gridline.isAvailable, let token = instagram.token, token != unknownToken else { return }
         do {
-            var session = try await gridline.session(session)
-            if session.gridlineID == nil {
-                do {
-                    session.gridlineID = try await gridline.link(session, instagramToken: token)
-                } catch Gridline.Failure.status(404) {
-                    unknownToken = token
-                }
+            let session: Gridline.Session
+            do {
+                session = try await Gridline.session(self.session, instagramToken: token)
+            } catch Gridline.Failure.status(404) {
+                unknownToken = token
+                return
             }
             // Signed out or in again meanwhile: this session belongs to the account before.
             guard instagram.token == token else { return }
             self.session = session
-            guard let id = session.gridlineID else { return }
-            let remote = Gridline.Grid(gridline: gridline, token: session.accessToken, id: id)
+            let remote = Gridline.Grid(session)
 
             let rows = try await remote.rows()
             apply {
-                $0.link(to: id, rows: rows)
+                $0.link(to: remote.id, rows: rows)
                 $0.merge(rows)
                 $0.update(covers: covers())
             }
@@ -101,6 +98,8 @@ final class GridPlan {
             if let failure { throw failure }
             error = nil
         } catch {
+            // The key or sign-in is no longer valid: the next sync gets new ones.
+            if case Gridline.Failure.status(401) = error { session = nil }
             self.error = "Couldn't reach Gridline. Your changes sync later."
         }
     }
