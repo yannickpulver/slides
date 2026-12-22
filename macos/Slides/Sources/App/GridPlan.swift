@@ -95,12 +95,28 @@ final class GridPlan {
                 // One tile that can't be sent doesn't hold back the others.
                 do { try await send(tile, to: remote) } catch { failure = error }
             }
+            do { try await syncPinned(with: remote, token: token) } catch { failure = error }
             if let failure { throw failure }
             error = nil
         } catch {
             // The key or sign-in is no longer valid: the next sync gets new ones.
             if case Gridline.Failure.status(401) = error { session = nil }
             self.error = "Couldn't reach Gridline. Your changes sync later."
+        }
+    }
+
+    /// Gridline is right unless the pinned posts were changed here and couldn't be sent yet.
+    private func syncPinned(with remote: Gridline.Grid, token: String) async throws {
+        guard instagram.token == token else { return }
+        let mine = instagram.pinned
+        if !instagram.pinnedPending, let saved = try await remote.pinnedPosts() {
+            // Signed out or edited meanwhile
+            guard instagram.token == token, instagram.pinned == mine, !instagram.pinnedPending else { return }
+            instagram.takePinned(saved)
+        } else if instagram.pinnedPending || !mine.isEmpty {
+            // Also brings along the posts pinned before they synced
+            try await remote.save(pinned: mine)
+            if instagram.token == token, instagram.pinned == mine { instagram.pinnedPending = false }
         }
     }
 

@@ -27,7 +27,7 @@ Slides updates itself through Sparkle. It needs macOS 26 or later.
 - Exported files are dated one second apart, so apps keep the order
 - Output sharpening (off, low, standard, high) for photos exported smaller than their file
 - Instagram grid on the start screen: sign in with Instagram, drag a project onto the grid (or right-click › Add to Grid) to see its cover before your latest posts (3:4 tiles like the profile); add placeholders, drag planned tiles into order, set your pinned posts
-- The planned grid syncs with [Gridline](https://github.com/yannickpulver/gridline), so you see it on your phone too: covers, placeholders, images added there and their order, in both directions. Drop a project on a placeholder or image to put it there
+- The planned grid syncs with [Gridline](https://github.com/yannickpulver/gridline), so you see it on your phone too: covers, placeholders, images added there, their order and your pinned posts, in both directions. Drop a project on a placeholder or image to put it there
 - Scheduled posts: right-click a project › Set Post Date…, or let an agent set it over MCP after scheduling on Instagram. The project gets a clock icon, sorts into the grid by its date, and moves to Posted once the post is live on Instagram; the clock turns orange if none shows up within an hour
 - Right-click a project › Mark as Posted to move it into a Posted section below the others
 

@@ -114,6 +114,7 @@ No migration of old projects.
 - [x] Tested against a mock backend (`SLIDES_BACKEND`): first link, changes from the phone, new cover, offline, delete, move, expired session, account without Gridline
 - [x] No key in the build: Gridline's `instagram-auth/key` hands it out for the Instagram token
 - [x] First sync with the real grid
+- [x] Pinned posts sync through Gridline's `pinned_posts` table; ones set offline stay pending
 - [ ] Drag and drop checked by hand
 
 ## Scheduled posts

@@ -124,7 +124,26 @@ struct Gridline: Sendable {
             _ = try await gridline.send("DELETE", "storage/v1/object/\(Gridline.bucket)/\(id)/\(url.dropFirst(prefix.count))", token: token)
         }
 
+        // MARK: Pinned posts
+
+        /// A pinned post as Gridline saves it.
+        private struct Pinned: Codable { let shortcode: String; let mediaId: String }
+
+        /// Nil when no device saved any yet.
+        func pinnedPosts() async throws -> [Instagram.PinnedPost]? {
+            struct Row: Decodable { let posts: [Pinned] }
+            let data = try await gridline.send("GET", Self.pinnedTable, query: [owner, .init(name: "select", value: "posts")], token: token)
+            return try JSONDecoder().decode([Row].self, from: data).first?.posts.map { .init(shortcode: $0.shortcode, mediaID: $0.mediaId) }
+        }
+
+        func save(pinned: [Instagram.PinnedPost]) async throws {
+            struct Row: Encodable { let user_id: String; let posts: [Pinned] }
+            let row = Row(user_id: id, posts: pinned.map { .init(shortcode: $0.shortcode, mediaId: $0.mediaID) })
+            _ = try await gridline.send("POST", Self.pinnedTable, token: token, body: JSONEncoder().encode(row), headers: ["Prefer": "resolution=merge-duplicates"])
+        }
+
         private static let table = "rest/v1/images"
+        private static let pinnedTable = "rest/v1/pinned_posts"
         private static let publicURL = Gridline.url.appending(path: "storage/v1/object/public/\(Gridline.bucket)")
         private var owner: URLQueryItem { .init(name: "user_id", value: "eq.\(id)") }
     }

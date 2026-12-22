@@ -30,6 +30,7 @@ final class AppModel {
         }
         plan.renderCover = { [weak self] in await self?.renderCover(of: $0) }
         instagram.onSignOut = { [weak plan] in plan?.unlink() }
+        instagram.onPinned = { [weak plan] in plan?.sync() }
         instagram.onPosts = { [weak self] in self?.markPublished(posts: $0, loadedAt: $1) }
         refresh()
         let tools = MCPProtocol(tools: SlidesTools(app: self))

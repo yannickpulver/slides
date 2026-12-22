@@ -37,9 +37,15 @@ final class Instagram {
     private(set) var account: Account?
     private(set) var posts: [Post] = []
     private(set) var pinned: [PinnedPost]
+    /// Whether the pinned posts changed here and aren't in Gridline yet.
+    var pinnedPending: Bool {
+        get { defaults.bool(forKey: Keys.pinnedPending) }
+        set { defaults.set(newValue, forKey: Keys.pinnedPending) }
+    }
     private(set) var loading = false
     var error: String?
     @ObservationIgnored var onSignOut: () -> Void = {}
+    @ObservationIgnored var onPinned: () -> Void = {}
     /// Gets the times the latest posts went live and when they were loaded.
     @ObservationIgnored var onPosts: ([Date], Date) -> Void = { _, _ in }
 
@@ -94,7 +100,7 @@ final class Instagram {
 
     func signOut() {
         cancelSignIn()
-        for key in [Keys.token, Keys.refreshedAt, Keys.feed, Keys.pinned] { defaults.removeObject(forKey: key) }
+        for key in [Keys.token, Keys.refreshedAt, Keys.feed, Keys.pinned, Keys.pinnedPending] { defaults.removeObject(forKey: key) }
         account = nil
         posts = []
         pinned = []
@@ -104,9 +110,19 @@ final class Instagram {
 
     /// Loads the account and the latest posts; keeps the last ones when Instagram fails.
     func refresh() async {
-        guard let stored = defaults.string(forKey: Keys.token), !loading else { return }
+        guard !loading else { return }
         loading = true
         defer { loading = false }
+        var shown: [PinnedPost]
+        repeat {
+            shown = pinned
+            await load()
+            // Changed while loading, by the user or another device
+        } while shown != pinned && token != nil
+    }
+
+    private func load() async {
+        guard let stored = token else { return }
         let now = Date()
         do {
             let token = try await refreshedToken(stored)
@@ -137,16 +153,34 @@ final class Instagram {
         var found: [PinnedPost] = []
         if !shortcodes.isEmpty, let token = defaults.string(forKey: Keys.token) {
             loading = true
-            let ids = (try? await Self.findPosts(shortcodes, token: token)) ?? [:]
+            let ids = try? await Self.findPosts(shortcodes, token: token)
             loading = false
+            guard let ids else {
+                // Saving none would unpin them on every device.
+                error = "Couldn't look up the pinned posts. Please try again."
+                return shortcodes.count
+            }
             found = shortcodes.compactMap { code in ids[code].map { PinnedPost(shortcode: code, mediaID: $0) } }
         }
-        pinned = found
-        defaults.set(try? JSONEncoder().encode(found), forKey: Keys.pinned)
+        save(pinned: found)
+        pinnedPending = true
+        onPinned()
         await refresh()
         let missing = links.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count - found.count
         if missing > 0 { error = "Couldn't find \(missing) of the pinned posts on your account." }
         return missing
+    }
+
+    /// Takes over the pinned posts set on another device.
+    func takePinned(_ posts: [PinnedPost]) {
+        guard posts != pinned else { return }
+        save(pinned: posts)
+        Task { await refresh() }
+    }
+
+    private func save(pinned posts: [PinnedPost]) {
+        pinned = posts
+        defaults.set(try? JSONEncoder().encode(posts), forKey: Keys.pinned)
     }
 
     /// `https://www.instagram.com/p/ABC123/?igsh=…` or just `ABC123` → `ABC123`.
@@ -308,5 +342,6 @@ final class Instagram {
         static let refreshedAt = "instagramTokenRefreshedAt"
         static let feed = "instagramFeed"
         static let pinned = "instagramPinned"
+        static let pinnedPending = "instagramPinnedPending"
     }
 }
