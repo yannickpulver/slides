@@ -31,6 +31,14 @@ _Avoid_: Grid image
 A still image placed anywhere on a slide's canvas, like free text. Always shown whole, keeps its aspect ratio, and can be moved, resized, rotated and given a photo frame. Shares one back-to-front order with free text, above the slot photos.
 _Avoid_: Sticker, floating image, layer
 
+**Planned tile**:
+One spot in the Instagram grid before the latest posts: a project (shown with its first slide), an image added in Gridline, or a placeholder.
+_Avoid_: Post (that's what is on Instagram), grid image
+
+**Scheduled project**:
+A project whose post is scheduled on Instagram, with the time it goes live, its post date. Slides only knows about it; Instagram publishes it.
+_Avoid_: Planned (that's a tile in the grid, with or without a date)
+
 **Free text**:
 Text placed anywhere on a slide's canvas.
 _Avoid_: Caption, label

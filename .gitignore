@@ -10,3 +10,4 @@ macos/*.xcworkspace
 macos/Derived/
 macos/SlidesCore/.build/
 macos/SlidesCore/.swiftpm/
+macos/gridline.key

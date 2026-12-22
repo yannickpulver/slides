@@ -6,6 +6,8 @@ struct ProjectPickerView: View {
 
     @State private var query = ""
     @State private var sort = Sort.recent
+    /// The project whose post date is being set.
+    @State private var dating: ProjectSummary?
     @AppStorage("projectsView") private var viewMode = ViewMode.grid
     @AppStorage("showGridPreview") private var showGrid = false
 
@@ -96,6 +98,9 @@ struct ProjectPickerView: View {
         }
         .onAppear(perform: app.refresh)
         .onChange(of: app.projects) { _, projects in SlideThumbnails.shared.keep(projects) }
+        .sheet(item: $dating) { project in
+            PostDateSheet(project: project, date: app.schedule.dates[project.id]) { app.schedule(project, at: $0) }
+        }
         .inspector(isPresented: $showGrid) {
             gridPanel
                 .inspectorColumnWidth(min: 260, ideal: 300, max: 420)
@@ -104,29 +109,29 @@ struct ProjectPickerView: View {
 
     private var gridPanel: GridPreview {
         GridPreview(
-            projects: app.gridProjects,
-            placeholders: app.gridPlaceholders,
+            plan: app.plan,
+            projects: Dictionary(app.projects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }),
+            schedule: app.schedule,
             instagram: app.instagram,
             onOpen: { app.open($0) },
-            onRemove: app.toggleGrid,
-            onRemovePlaceholder: app.removePlaceholder,
-            onAddPlaceholder: app.addPlaceholder,
-            shown: showGrid,
-            onAdd: app.addToGrid
+            shown: showGrid
         )
     }
 
     @ViewBuilder
     private func projectList(_ projects: [ProjectSummary]) -> some View {
+        let planned = app.plan.grid.projects
         switch viewMode {
         case .grid:
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 180, maximum: 240), spacing: 28, alignment: .top)], alignment: .leading, spacing: 28) {
                 ForEach(projects) { project in
                     ProjectCard(
                         project: project,
-                        inGrid: app.gridIDs.contains(project.id),
+                        inGrid: planned.contains(project.id),
                         posted: app.postedIDs.contains(project.id),
+                        schedule: app.schedule,
                         onToggleGrid: { app.toggleGrid(project) },
+                        onSetDate: { dating = project },
                         onTogglePosted: { app.togglePosted(project) },
                         onOpen: { app.open(project) },
                         onCopy: { if let first = project.slides.first { app.copy(first.id, of: project) } },
@@ -142,9 +147,11 @@ struct ProjectPickerView: View {
                     ProjectFilmstrip(
                         project: project,
                         library: app.library,
-                        inGrid: app.gridIDs.contains(project.id),
+                        inGrid: planned.contains(project.id),
                         posted: app.postedIDs.contains(project.id),
+                        schedule: app.schedule,
                         onToggleGrid: { app.toggleGrid(project) },
+                        onSetDate: { dating = project },
                         onTogglePosted: { app.togglePosted(project) },
                         onOpen: { app.open(project, slide: $0) },
                         onCopy: { app.copy($0, of: project) },
@@ -162,7 +169,9 @@ private struct ProjectCard: View {
     let project: ProjectSummary
     let inGrid: Bool
     let posted: Bool
+    let schedule: PostSchedule
     let onToggleGrid: () -> Void
+    let onSetDate: () -> Void
     let onTogglePosted: () -> Void
     let onOpen: () -> Void
     /// Copies the cover: the first slide.
@@ -187,7 +196,7 @@ private struct ProjectCard: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator, lineWidth: 0.5))
                 .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.accentColor, lineWidth: hovering ? 3 : 0).padding(-4))
                 .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
-            ProjectCaption(project: project, inGrid: inGrid)
+            ProjectCaption(project: project, inGrid: inGrid, schedule: schedule)
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: onOpen)
@@ -198,6 +207,7 @@ private struct ProjectCard: View {
             Button("Copy First Slide", action: onCopy)
             if !posted {
                 Button(inGrid ? "Remove from Grid" : "Add to Grid", action: onToggleGrid)
+                Button("Set Post Date…", action: onSetDate)
             }
             Button(posted ? "Mark as Not Posted" : "Mark as Posted", action: onTogglePosted)
             Button("Show in Finder", action: onReveal)
@@ -207,10 +217,11 @@ private struct ProjectCard: View {
     }
 }
 
-/// Name, slide count, date and panorama mark of a project.
+/// Name, slide count, date and marks of a project.
 private struct ProjectCaption: View {
     let project: ProjectSummary
-    var inGrid = false
+    let inGrid: Bool
+    let schedule: PostSchedule
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -225,6 +236,11 @@ private struct ProjectCaption: View {
                 if inGrid {
                     TablerIcon("brand-instagram", size: 14).help("In your Instagram grid, with its first slide")
                 }
+                if let help = schedule.help(for: project.id) {
+                    TablerIcon("clock", size: 14)
+                        .foregroundStyle(schedule.missed(project.id) ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                        .help(help)
+                }
             }
             .font(.callout)
             .foregroundStyle(.secondary)
@@ -238,7 +254,9 @@ struct ProjectFilmstrip: View {
     let library: ProjectLibrary
     let inGrid: Bool
     let posted: Bool
+    let schedule: PostSchedule
     let onToggleGrid: () -> Void
+    let onSetDate: () -> Void
     let onTogglePosted: () -> Void
     let onOpen: (Slide.ID?) -> Void
     let onCopy: (Slide.ID) -> Void
@@ -250,7 +268,7 @@ struct ProjectFilmstrip: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ProjectCaption(project: project, inGrid: inGrid)
+            ProjectCaption(project: project, inGrid: inGrid, schedule: schedule)
                 .padding(.horizontal, 28)
                 .contentShape(Rectangle())
                 .onTapGesture { onOpen(nil) }
@@ -280,6 +298,7 @@ struct ProjectFilmstrip: View {
             Button("Open") { onOpen(nil) }
             if !posted {
                 Button(inGrid ? "Remove from Grid" : "Add to Grid", action: onToggleGrid)
+                Button("Set Post Date…", action: onSetDate)
             }
             Button(posted ? "Mark as Not Posted" : "Mark as Posted", action: onTogglePosted)
             Button("Show in Finder", action: onReveal)
@@ -331,5 +350,63 @@ private extension View {
         } else {
             self
         }
+    }
+}
+
+extension PostSchedule {
+    /// Tooltip for a scheduled project, nil when it isn't scheduled.
+    func help(for project: UUID) -> String? {
+        guard let date = dates[project] else { return nil }
+        let time = date.formatted(.dateTime.weekday(.abbreviated).day().month().year().hour().minute())
+        return missed(project) ? "Was scheduled for \(time), but no post went live on Instagram" : "Scheduled for \(time)"
+    }
+}
+
+/// Notes when a project goes live. The post itself is scheduled on Instagram.
+private struct PostDateSheet: View {
+    let project: ProjectSummary
+    let isScheduled: Bool
+    let onSet: (Date?) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var date: Date
+
+    init(project: ProjectSummary, date: Date?, onSet: @escaping (Date?) -> Void) {
+        self.project = project
+        isScheduled = date != nil
+        self.onSet = onSet
+        // Tomorrow at the next full hour.
+        let calendar = Calendar.current
+        let nextHour = calendar.nextDate(after: .now, matching: DateComponents(minute: 0), matchingPolicy: .nextTime) ?? .now
+        _date = State(initialValue: date ?? calendar.date(byAdding: .day, value: 1, to: nextHour) ?? nextHour)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Post Date of “\(project.name)”").font(.headline).lineLimit(1)
+            Text("Enter the time you scheduled it for on Instagram. Slides doesn't post it: it sorts your grid by this date and marks the project as posted once the post is live.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            DatePicker("Post Date", selection: $date, displayedComponents: [.date, .hourAndMinute])
+                .labelsHidden()
+            HStack {
+                if isScheduled {
+                    Button("Remove Date") { finish(nil) }
+                }
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Set Date") { finish(date) }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 380)
+    }
+
+    private func finish(_ date: Date?) {
+        onSet(date)
+        dismiss()
     }
 }

@@ -39,11 +39,17 @@ final class Instagram {
     private(set) var pinned: [PinnedPost]
     private(set) var loading = false
     var error: String?
+    @ObservationIgnored var onSignOut: () -> Void = {}
+    /// Gets the times the latest posts went live and when they were loaded.
+    @ObservationIgnored var onPosts: ([Date], Date) -> Void = { _, _ in }
+
+    /// The sign-in's access token, which also proves to Gridline whose grid this is.
+    var token: String? { defaults.string(forKey: Keys.token) }
 
     @ObservationIgnored private var signIn: Task<Void, Never>?
     @ObservationIgnored private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults) {
         self.defaults = defaults
         status = defaults.string(forKey: Keys.token) == nil ? .signedOut : .signedIn
         pinned = defaults.data(forKey: Keys.pinned).flatMap { try? JSONDecoder().decode([PinnedPost].self, from: $0) } ?? []
@@ -93,6 +99,7 @@ final class Instagram {
         posts = []
         pinned = []
         error = nil
+        onSignOut()
     }
 
     /// Loads the account and the latest posts; keeps the last ones when Instagram fails.
@@ -100,15 +107,17 @@ final class Instagram {
         guard let stored = defaults.string(forKey: Keys.token), !loading else { return }
         loading = true
         defer { loading = false }
+        let now = Date()
         do {
             let token = try await refreshedToken(stored)
             async let account = Self.fetchAccount(token: token)
             async let posts = Self.fetchPosts(token: token, pinned: pinned)
-            let feed = try await Feed(account: account, posts: posts)
+            let feed = try await Feed(account: account, posts: posts.shown)
             self.account = feed.account
             self.posts = feed.posts
             defaults.set(try? JSONEncoder().encode(feed), forKey: Keys.feed)
             error = nil
+            onPosts(try await posts.times, now)
         } catch GraphError.loginExpired {
             signOut()
             error = "The Instagram sign-in expired. Please sign in again."
@@ -150,10 +159,17 @@ final class Instagram {
     // MARK: - Requests
 
     private static let appID = "1797906374484097"
-    private static let authURL = URL(string: "https://aoxsydhimisbhutqcxyc.supabase.co/functions/v1/instagram-auth")!
-    private static let graphURL = URL(string: "https://graph.instagram.com")!
+    private static let authURL = Gridline.url.appending(path: "functions/v1/instagram-auth")
+    private static let graphURL: URL = {
+        #if DEBUG
+            if let test = Gridline.testBackend { return test.appending(path: "graph") }
+        #endif
+        return URL(string: "https://graph.instagram.com")!
+    }()
     /// As many as Instagram shows in the first rows of the profile, next to the cover.
     private static let postCount = 17
+    /// More than the grid shows, to find scheduled posts that went live while Slides wasn't running.
+    private static let loadedPosts = 50
 
     private static func loginURL(state: String) -> URL {
         var components = URLComponents(string: "https://www.instagram.com/oauth/authorize")!
@@ -204,6 +220,8 @@ final class Instagram {
         let thumbnail_url: URL?
         let permalink: URL?
         let shortcode: String?
+        /// When it went live, like `2026-09-26T22:36:43+0000`.
+        let timestamp: String?
 
         var post: Post? {
             // A video's media_url is the video itself; the grid shows its cover.
@@ -218,13 +236,13 @@ final class Instagram {
         let paging: Paging?
     }
 
-    private static let mediaFields = "id,media_type,media_url,thumbnail_url,permalink"
+    private static let mediaFields = "id,media_type,media_url,thumbnail_url,permalink,timestamp"
 
-    /// Pinned posts first, like on the profile, then the latest ones.
-    private static func fetchPosts(token: String, pinned: [PinnedPost]) async throws -> [Post] {
+    /// The posts for the grid, pinned ones first, like on the profile, and the times the latest posts went live.
+    private static func fetchPosts(token: String, pinned: [PinnedPost]) async throws -> (shown: [Post], times: [Date]) {
         let page = try await graph(Page.self, path: "me/media", token: token, [
             .init(name: "fields", value: mediaFields),
-            .init(name: "limit", value: String(postCount)),
+            .init(name: "limit", value: String(loadedPosts)),
         ])
         var pinnedPosts: [Post] = []
         for post in pinned {
@@ -234,8 +252,9 @@ final class Instagram {
             item.pinned = true
             pinnedPosts.append(item)
         }
-        let latest = page.data.compactMap(\.post).filter { post in !pinnedPosts.contains { $0.id == post.id } }
-        return pinnedPosts + latest
+        let latest = page.data.prefix(postCount).compactMap(\.post).filter { post in !pinnedPosts.contains { $0.id == post.id } }
+        let times = page.data.compactMap { $0.timestamp.flatMap { try? Date($0, strategy: .iso8601) } }
+        return (pinnedPosts + latest, times)
     }
 
     /// Media IDs by shortcode. The API can't look a post up by its link, so this pages through the posts.

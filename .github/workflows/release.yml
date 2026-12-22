@@ -76,6 +76,9 @@ jobs:
 
       - name: Generate Xcode project
         working-directory: macos
+        env:
+          # Supabase's public key; without it the app builds but doesn't sync the grid with Gridline.
+          TUIST_GRIDLINE_KEY: ${{ secrets.GRIDLINE_SUPABASE_KEY }}
         run: tuist generate --no-open
 
       - name: Import signing certificate

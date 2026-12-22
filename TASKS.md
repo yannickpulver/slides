@@ -104,3 +104,25 @@ No migration of old projects.
 - [x] Click a slide opens the project on it; context menu like the grid
 - [x] Test: thumbnails per panorama part
 - [ ] Built and clicked through on a Mac (only CI builds here)
+
+## Gridline sync
+- [x] `PlannedGrid` (SlidesCore): projects, Gridline images and placeholders in one ordered list, merge like Gridline's `GridStore`; replaces the separate lists and takes over the saved ones
+- [x] `Gridline` client: anonymous Supabase sign-in linked with the Instagram token, rows, cover upload
+- [x] `GridPlan`: changes show right away, sync afterwards; offline changes stay pending; polls every 10 s while the grid is on screen
+- [x] Drop a project on a placeholder or image to put it there
+- [x] Tested against a mock backend (`SLIDES_BACKEND`): first link, changes from the phone, new cover, offline, delete, move, expired session, account without Gridline
+- [ ] Repo secret `GRIDLINE_SUPABASE_KEY`, otherwise releases don't sync
+- [ ] First sync with the real grid
+- [ ] Drag and drop checked by hand
+
+## Scheduled posts
+- [x] `PostSchedule` (SlidesCore): post date per project; a post on Instagram from 5 min before to 1 h after counts, each for the closest project
+- [x] Scheduled projects sort into the grid: below the ones without a date, later dates further up
+- [x] Moves to Posted by itself, also when Slides wasn't running or was offline (compares the last 50 posts)
+- [x] Clock icon on project and tile with the date as tooltip, orange when no post showed up
+- [x] Set Post Date… in the project's context menu
+- [x] MCP: schedule_project, unschedule_project; list_projects shows date and posted
+- [x] Exported files carry their project's ID (extended attribute), so a renamed export is still traced back
+- [x] `instagram-schedule` skill tells Slides after scheduling, rescheduling and deleting (`scripts/slides`)
+- [ ] Checked with a real scheduled post
+- [ ] Set Post Date… clicked through by hand
