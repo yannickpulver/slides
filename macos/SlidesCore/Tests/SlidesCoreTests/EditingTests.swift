@@ -148,5 +148,6 @@ struct EditingTests {
         project.slides[0].choose(.single, span: 3)
         project.insertSlide(after: nil)
         #expect(project.frameCount == 4)
+        #expect(project.slides.map { project.slides.frameNumber(of: $0.id) } == [1, 4])
     }
 }

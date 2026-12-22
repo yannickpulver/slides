@@ -63,8 +63,10 @@ struct SlidesTools {
             "color": string("Background color as hex, e.g. #FFFFFF."),
             "background_image": string("Absolute path of a photo for a blurred background, or \"\" to remove it."),
             "blur": number("Blur radius of the background photo in 1x pixels, 0...\(Int(SlideStyle.maxBlur))."),
-            "film_edge": enumeration(["none", "white", "black"], "Thin film-gate edge over each photo. Picking one resets its color to the edge's own white or black."),
+            "film_edge": enumeration(["none", "white", "black", "roll", "instant"], "Film edge around the photos. white, black: thin film-gate edge on the photo. roll: black roll-film border with edge print. instant: instant-film paper with a wide foot. Picking one resets its color and sizes."),
             "film_edge_color": string("Film edge color as hex, e.g. #F2E8D5. Applied after film_edge."),
+            "film_edge_width": number("Film edge thickness in 1x pixels: 3...30 for white and black (default 7), 12...80 for roll (30) and instant (34). Applied after film_edge."),
+            "film_edge_bottom": number("Height of the instant film's foot in 1x pixels, 12...240 (default 124). Applied after film_edge."),
             "show_crop": ["type": "boolean", "description": "Each slot shows its whole photo dimmed, with the crop as a bright box and thirds grid (also exported)."],
         ]),
         tool("add_media", "Copies photos or videos into the project and puts them on a slide. Fills empty slots first; until a layout is chosen by hand, the layout grows to fit up to 3.", [
@@ -439,7 +441,9 @@ struct SlidesTools {
             case "none": return nil
             case "white": return .gateWhite
             case "black": return .gateBlack
-            default: throw ToolError("film_edge must be none, white or black.")
+            case "roll": return .roll
+            case "instant": return .instant
+            default: throw ToolError("film_edge must be none, white, black, roll or instant.")
             }
         }
         let filmEdgeColor = try args.string("film_edge_color").map { value in
@@ -470,10 +474,15 @@ struct SlidesTools {
             if let blur = args.double("blur") { slide.style.blur = min(max(blur, 0), SlideStyle.maxBlur) }
             if let color { slide.style.color = color }
             if let filmEdge {
-                slide.style.filmEdge = filmEdge
-                slide.style.filmEdgeColor = nil
+                slide.style.choose(filmEdge)
             }
             if let filmEdgeColor { slide.style.filmEdgeColor = filmEdgeColor }
+            if let width = args.double("film_edge_width"), let edge = slide.style.filmEdge {
+                slide.style.filmEdgeWidth = min(max(width, edge.widthRange.lowerBound), edge.widthRange.upperBound)
+            }
+            if let foot = args.double("film_edge_bottom"), slide.style.filmEdge?.foot != nil {
+                slide.style.filmEdgeFoot = min(max(foot, FilmEdge.footRange.lowerBound), FilmEdge.footRange.upperBound)
+            }
             if let showCrop = args.bool("show_crop") { slide.style.showCrop = showCrop }
             if let background { slide.style.backgroundImage = background }
         }
@@ -648,8 +657,10 @@ struct SlidesTools {
                         "color": slide.style.color.hex,
                         "backgroundImage": slide.style.backgroundImage ?? NSNull(),
                         "blur": slide.style.blur,
-                        "filmEdge": slide.style.filmEdge.map { $0 == .gateWhite ? "white" : "black" } ?? "none",
+                        "filmEdge": slide.style.filmEdge?.name.lowercased() ?? "none",
                         "filmEdgeColor": slide.style.filmEdgeTint?.hex ?? NSNull(),
+                        "filmEdgeWidth": slide.style.filmEdgeThickness ?? NSNull(),
+                        "filmEdgeBottom": slide.style.filmEdgeFootHeight ?? NSNull(),
                         "showCrop": slide.style.showCrop,
                     ] as [String: Any],
                     "order": slide.freeItems.map { item -> String in

@@ -52,6 +52,7 @@ No migration of old projects.
 ## Film edges
 - [x] Only the thin gate masks from Figma ("Film mask/thin"): white and black; landscape = rotated portrait
 - [x] Older projects with removed edge names still open (edge dropped)
+- [x] Roll and Instant frames, drawn as shapes around the photos (`FilmFrame`); width for every edge, bottom for Instant
 
 ## 7. Switch over
 - [x] Rendering checked in the running app (editor, start screen, export contact sheet)
