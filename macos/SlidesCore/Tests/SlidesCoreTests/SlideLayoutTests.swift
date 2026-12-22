@@ -152,6 +152,51 @@ struct SlideLayoutTests {
         #expect(rect.height == 344)
     }
 
+    @Test func instantFrameSitsInsideTheBorderAndAroundThePhoto() {
+        var slide = Slide()
+        slide.place([Media(file: "a", kind: .image)], at: nil)
+        slide.style.border = 40
+        slide.style.choose(.instant)
+        slide.style.filmEdgeWidth = 20
+        slide.style.filmEdgeFoot = 100
+        var layout = SlideLayout(slide: slide, format: .portrait4x3)
+        #expect(layout.slots == [CGRect(x: 60, y: 60, width: 648, height: 824)])
+        let size = CGSize(width: 2000, height: 1000)
+        #expect(layout.filmEdgeRect(mediaSizes: [0: size]) == layout.content)
+
+        // A whole landscape photo gets the frame right around it.
+        slide.style.fit = .full
+        layout = SlideLayout(slide: slide, format: .portrait4x3)
+        let rect = layout.filmEdgeRect(mediaSizes: [0: size])
+        #expect(rect.width == 688)
+        #expect(abs(rect.height - (324 + 120)) < 0.001)
+        #expect(layout.filmEdgeRect(mediaSizes: [:]).isEmpty)
+    }
+
+    @Test func thickFrameAlwaysLeavesRoomForThePhotos() {
+        var slide = Slide()
+        slide.style.border = SlideStyle.maxBorder
+        for edge in FilmEdge.allCases {
+            slide.style.choose(edge)
+            slide.style.filmEdgeWidth = 999
+            slide.style.filmEdgeFoot = 999
+            for format in Format.allCases {
+                let slot = SlideLayout(slide: slide, format: format).slots[0]
+                #expect(slot.width > 40 && slot.height > 40)
+            }
+        }
+    }
+
+    @Test func pickingAnEdgeResetsItsSizes() {
+        var style = SlideStyle()
+        style.choose(.instant)
+        style.filmEdgeWidth = 60
+        style.filmEdgeFoot = 200
+        style.choose(.roll)
+        #expect(style.filmEdgeThickness == FilmEdge.roll.width)
+        #expect(style.filmEdgeFootHeight == nil)
+    }
+
     @Test func filmEdgeRunsOnceAroundStackedPhotos() {
         var slide = Slide()
         slide.choose(.two)

@@ -61,9 +61,10 @@ private struct FilmstripItem: View {
     var body: some View {
         let format = editor.project.format
         let selected = slide.id == editor.selectedSlideID
+        let frameNumber = editor.project.slides.frameNumber(of: slide.id)
         let size = CGSize(width: Filmstrip.height * format.width / format.height * Double(slide.span), height: Filmstrip.height)
         VStack(spacing: 4) {
-            SlideView(slide: slide, format: format, editor: nil, mediaURL: editor.mediaURL)
+            SlideView(slide: slide, format: format, frameNumber: frameNumber, editor: nil, mediaURL: editor.mediaURL)
                 .frame(width: size.width, height: size.height)
                 .clipShape(RoundedRectangle(cornerRadius: 3))
                 .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(.separator, lineWidth: 0.5))
@@ -94,7 +95,7 @@ private struct FilmstripItem: View {
                 .disabled(editor.project.slides.count < 2)
         }
         .draggable(slide.id.uuidString) {
-            SlideView(slide: slide, format: format, editor: nil, mediaURL: editor.mediaURL)
+            SlideView(slide: slide, format: format, frameNumber: frameNumber, editor: nil, mediaURL: editor.mediaURL)
                 .frame(width: size.width, height: size.height)
         }
         .dropDestination(for: String.self) { ids, _ in

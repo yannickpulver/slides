@@ -18,7 +18,7 @@ Slides updates itself through Sparkle. It needs macOS 26 or later.
 - Photos in a grid of 1 to 6 rows and 1 to 5 columns per slide, or a panorama across 2 to 6 slides
 - Pan and zoom each photo; it always covers its slot
 - Background color or blurred background image, gap and border
-- Thin film-gate edge in white or black
+- Film edges: thin film gate in white or black, roll film with edge print, instant film with a wide foot; set width, bottom and color
 - Free text like in Figma: press T and click (or drag for a wrapping width), move with snapping, double-click to edit, drag a corner to scale, just outside a corner to rotate (⇧ snaps to 15°), ⌥-drag or ⌘C / ⌘V to copy, set opacity; any installed font, recent ones on top
 - Free photos anywhere on a slide, shown whole: move, resize from the corners, rotate, add a photo frame; stack them with the text (⌥⌘[ / ⌥⌘])
 - Start screen as a grid of covers or as a filmstrip: one row per project with all its slides; click a slide to open the project there

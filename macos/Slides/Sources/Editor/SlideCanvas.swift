@@ -14,7 +14,7 @@ struct SlideCanvas: View {
                 (proxy.size.width - padding * 2) / (format.width * Double(slide.span)),
                 (proxy.size.height - padding * 2) / format.height
             ))
-            SlideView(slide: slide, format: format, editor: editor, mediaURL: editor.mediaURL)
+            SlideView(slide: slide, format: format, frameNumber: editor.project.slides.frameNumber(of: slide.id), editor: editor, mediaURL: editor.mediaURL)
                 .frame(width: format.width * Double(slide.span) * scale, height: format.height * scale)
                 .contextMenu {
                     Button("Copy") { editor.copySlide(slide.id) }

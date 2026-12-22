@@ -51,7 +51,7 @@ public struct Exporter: Sendable {
 
         for slide in project.slides {
             try Task.checkCancellation()
-            let layout = SlideLayout(slide: slide, format: project.format)
+            let layout = SlideLayout(slide: slide, format: project.format, frameNumber: project.slides.frameNumber(of: slide.id))
             let slideScale = await scale(for: layout)
             let images = await loadImages(for: layout, scale: slideScale)
             let background = loadBackground(for: layout, scale: slideScale)
@@ -81,7 +81,8 @@ public struct Exporter: Sendable {
     /// The frames of one slide as images, one per panorama part. Videos show their first frame.
     @concurrent
     public func render(slideAt index: Int) async -> [CGImage] {
-        let layout = SlideLayout(slide: project.slides[index], format: project.format)
+        let slide = project.slides[index]
+        let layout = SlideLayout(slide: slide, format: project.format, frameNumber: project.slides.frameNumber(of: slide.id))
         let slideScale = await scale(for: layout)
         let images = await loadImages(for: layout, scale: slideScale)
         let background = loadBackground(for: layout, scale: slideScale)

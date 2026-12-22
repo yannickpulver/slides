@@ -142,7 +142,7 @@ struct RenderTests {
         // The black gate edge covers the corner of the red photo, the center stays red.
         #expect(image.pixel(x: 2, y: 2).r < 60)
         #expect(image.pixel(x: 384, y: 512) == (255, 0, 0))
-        #expect(FilmEdge.allCases.allSatisfy { $0.url != nil })
+        #expect(FilmEdge.allCases.allSatisfy { $0.isFrame || $0.url != nil })
     }
 
     @Test func filmEdgeMatchesTheBackgroundAndTakesATint() {
@@ -164,6 +164,57 @@ struct RenderTests {
         #expect(corner() == (0, 0, 0))
         slide.style.filmEdgeColor = RGB(r: 0, g: 0, b: 1)
         #expect(corner() == (0, 0, 255))
+    }
+
+    @Test(arguments: [FilmEdge.roll, .instant]) func framesLeaveNoGapNextToThePhoto(edge: FilmEdge) {
+        var slide = Slide()
+        slide.place([Media(file: "red", kind: .image)], at: nil)
+        slide.style.color = RGB(r: 0, g: 1, b: 0)
+        slide.style.choose(edge)
+        let renderer = SlideRenderer(
+            layout: SlideLayout(slide: slide, format: .portrait4x3),
+            scale: 1,
+            images: ["red": Fixtures.image(width: 300, height: 400, color: RGB(r: 1, g: 0, b: 0))],
+            background: nil
+        )
+        let image = renderer.render(part: 0)!
+        #expect(image.pixel(x: 384, y: 512) == (255, 0, 0))
+        // The frame has its own color, give or take the grain.
+        let frame = image.pixel(x: 384, y: 6)
+        #expect(abs(frame.r - Int(edge.color.r * 255)) < 14)
+        // The green background never shows between frame and photo.
+        for y in stride(from: 1, to: 1023, by: 37) {
+            for x in 0..<768 {
+                let pixel = image.pixel(x: x, y: y)
+                #expect(pixel.g <= pixel.r + 14)
+            }
+        }
+    }
+}
+
+struct FilmFrameSeamTests {
+    /// At odd scales edges fall between pixels; the white background must not shine through there.
+    @Test(arguments: [0.51, 0.77, 1.13, 2.11]) func noBackgroundShinesThrough(scale: Double) {
+        var slide = Slide()
+        slide.place([Media(file: "black", kind: .image)], at: nil)
+        slide.style.choose(.roll)
+        slide.style.filmEdgeWidth = 29
+        let renderer = SlideRenderer(
+            layout: SlideLayout(slide: slide, format: .portrait4x3),
+            scale: scale,
+            images: ["black": Fixtures.image(width: 300, height: 400, color: .black)],
+            background: nil
+        )
+        let image = renderer.render(part: 0)!
+        // Right of the edge print there is only film base and black photo.
+        var brightest = 0
+        for y in stride(from: 0, to: image.height, by: 7) {
+            for x in Int(45 * scale)..<image.width { brightest = max(brightest, image.pixel(x: x, y: y).b) }
+        }
+        for x in stride(from: Int(45 * scale), to: image.width, by: 7) {
+            for y in 0..<image.height { brightest = max(brightest, image.pixel(x: x, y: y).b) }
+        }
+        #expect(brightest < 50)
     }
 }
 

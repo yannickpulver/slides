@@ -21,6 +21,13 @@ public struct Project: Codable, Equatable, Sendable, Identifiable {
     public var frameCount: Int { slides.reduce(0) { $0 + $1.span } }
 }
 
+extension [Slide] {
+    /// Position of a slide's first frame in the carousel, from 1. A panorama of 3 counts as 3.
+    public func frameNumber(of id: Slide.ID) -> Int {
+        prefix { $0.id != id }.reduce(1) { $0 + $1.span }
+    }
+}
+
 /// Size of one frame at 1x. Exports run at 2x to 4x: 4x of 3:4 is 3072 × 4096,
 /// the largest photo Instagram keeps (4096 px long side).
 public enum Format: String, Codable, CaseIterable, Sendable {
@@ -212,13 +219,17 @@ public struct SlideStyle: Codable, Equatable, Sendable {
     public var filmEdge: FilmEdge?
     /// Tint of the film edge; nil takes the edge's own color.
     public var filmEdgeColor: RGB?
+    /// Thickness of the film edge, in 1x pixels; nil takes the edge's own.
+    public var filmEdgeWidth: Double?
+    /// Height of the instant film's wide foot, in 1x pixels; nil takes the edge's own.
+    public var filmEdgeFoot: Double?
     /// Each slot shows its whole photo, dimmed, with the crop as a bright box and a thirds grid.
     public var showCrop = false
 
     public init() {}
 
     enum CodingKeys: String, CodingKey {
-        case fit, border, gap, color, backgroundImage, blur, filmEdge, filmEdgeColor, showCrop
+        case fit, border, gap, color, backgroundImage, blur, filmEdge, filmEdgeColor, filmEdgeWidth, filmEdgeFoot, showCrop
     }
 
     /// Missing or unknown values fall back to the defaults, so an older project still opens.
@@ -232,11 +243,39 @@ public struct SlideStyle: Codable, Equatable, Sendable {
         blur = (try? c.decodeIfPresent(Double.self, forKey: .blur)) ?? 0
         filmEdge = try? c.decodeIfPresent(FilmEdge.self, forKey: .filmEdge)
         filmEdgeColor = try? c.decodeIfPresent(RGB.self, forKey: .filmEdgeColor)
+        filmEdgeWidth = try? c.decodeIfPresent(Double.self, forKey: .filmEdgeWidth)
+        filmEdgeFoot = try? c.decodeIfPresent(Double.self, forKey: .filmEdgeFoot)
         showCrop = (try? c.decodeIfPresent(Bool.self, forKey: .showCrop)) ?? false
     }
 
     /// The color the film edge is drawn in, or nil without a film edge.
     public var filmEdgeTint: RGB? { filmEdge.map { filmEdgeColor ?? $0.color } }
+
+    /// Picks an edge with its own color and sizes.
+    public mutating func choose(_ edge: FilmEdge?) {
+        filmEdge = edge
+        filmEdgeColor = nil
+        filmEdgeWidth = nil
+        filmEdgeFoot = nil
+    }
+
+    /// The film edge's thickness within its range, or nil without a film edge.
+    public var filmEdgeThickness: Double? {
+        filmEdge.map { clamp(filmEdgeWidth ?? $0.width, $0.widthRange.lowerBound, $0.widthRange.upperBound) }
+    }
+
+    /// The foot's height within its range, or nil on edges without one.
+    public var filmEdgeFootHeight: Double? {
+        guard let foot = filmEdge?.foot else { return nil }
+        return clamp(filmEdgeFoot ?? foot, FilmEdge.footRange.lowerBound, FilmEdge.footRange.upperBound)
+    }
+
+    /// Space the film edge takes around the photos. The thin gate edges lie on the photo and take none.
+    var filmEdgeInsets: FrameInsets {
+        guard let filmEdge, filmEdge.isFrame, let width = filmEdgeThickness else { return .zero }
+        // Roll film needs a wider strip for the edge print.
+        return FrameInsets(top: width, left: filmEdge == .roll ? width * 1.5 : width, bottom: filmEdgeFootHeight ?? width, right: width)
+    }
 }
 
 public struct RGB: Codable, Equatable, Hashable, Sendable {
@@ -254,34 +293,62 @@ public struct RGB: Codable, Equatable, Hashable, Sendable {
     public static let black = RGB(r: 0, g: 0, b: 0)
 }
 
-/// Thin film-gate edge around the visible photos (from the "Film mask/thin" set in Figma).
+/// Film edge around the visible photos.
 ///
-/// Only the mask's alpha counts: the edge is drawn in `SlideStyle.filmEdgeTint`.
+/// White and black are thin film-gate masks lying on the photo (from the "Film mask/thin" set in Figma).
+/// Roll and instant are frames next to the photo, drawn by `FilmFrame`.
+///
+/// Only a mask's alpha counts: the edge is drawn in `SlideStyle.filmEdgeTint`.
 ///
 /// The mask is drawn in nine pieces: corners and edge thickness keep the size they have
 /// on one frame, only the edges grow. So a panorama gets the same edge as a single frame.
 public enum FilmEdge: String, Codable, CaseIterable, Sendable {
     case gateWhite = "gate_white"
     case gateBlack = "gate_black"
+    case roll
+    case instant
 
     public var name: String {
         switch self {
         case .gateWhite: "White"
         case .gateBlack: "Black"
+        case .roll: "Roll"
+        case .instant: "Instant"
         }
     }
 
-    /// Default tint, the same white and black as the background swatches.
+    /// A frame the photos sit in, instead of a mask lying on them.
+    public var isFrame: Bool { self == .roll || self == .instant }
+
+    /// Default thickness, in 1x pixels.
+    public var width: Double {
+        switch self {
+        case .gateWhite, .gateBlack: 7
+        case .roll: 30
+        case .instant: 34
+        }
+    }
+
+    public var widthRange: ClosedRange<Double> { isFrame ? 12...80 : 3...30 }
+
+    /// Default height of the wide bottom margin.
+    public var foot: Double? { self == .instant ? 124 : nil }
+
+    public static let footRange = 12.0...240.0
+
+    /// Default tint: white and black as the background swatches, film base and photo paper for the frames.
     public var color: RGB {
         switch self {
         case .gateWhite: .white
         case .gateBlack: .black
+        case .roll: RGB(r: 0.075, g: 0.063, b: 0.055)
+        case .instant: RGB(r: 0.965, g: 0.953, b: 0.918)
         }
     }
 
-    /// Bundled 3072 × 4096 portrait mask for one 3:4 frame.
+    /// Bundled 3072 × 4096 portrait mask for one 3:4 frame; nil for frames.
     public var url: URL? {
-        Bundle.module.url(forResource: "\(rawValue)_portrait", withExtension: "png", subdirectory: "FilmEdges")
+        isFrame ? nil : Bundle.module.url(forResource: "\(rawValue)_portrait", withExtension: "png", subdirectory: "FilmEdges")
     }
 
     /// Share of the mask height that holds a corner. The edge itself is about 1 %.
@@ -289,12 +356,13 @@ public enum FilmEdge: String, Codable, CaseIterable, Sendable {
 
     /// Pieces to draw the mask over `rect`: `source` in mask pixels (y down), `target` in `rect`'s units.
     ///
-    /// `frameHeight` is one frame's long side in `rect`'s units; it sets how thick corners and edges are.
-    public static func pieces(maskSize: CGSize, in rect: CGRect, frameHeight: Double) -> [(source: CGRect, target: CGRect)] {
+    /// `frameHeight` is one frame's long side in `rect`'s units; it sets how thick corners and edges are,
+    /// and `thickness` scales them from there.
+    public static func pieces(maskSize: CGSize, in rect: CGRect, frameHeight: Double, thickness: Double = 1) -> [(source: CGRect, target: CGRect)] {
         let c = (maskSize.height * cap).rounded()
         guard rect.width > 0, rect.height > 0, maskSize.width > 2 * c, maskSize.height > 2 * c else { return [] }
         // Corners as on one frame, but never more than half the rect.
-        let t = min(c * frameHeight / maskSize.height, rect.width / 2, rect.height / 2)
+        let t = min(c * frameHeight * thickness / maskSize.height, rect.width / 2, rect.height / 2)
         let mw = maskSize.width, mh = maskSize.height
         let sx = [0, c, mw - c, mw]
         let sy = [0, c, mh - c, mh]

@@ -8,10 +8,13 @@ import Foundation
 public struct SlideLayout: Sendable {
     public let slide: Slide
     public let format: Format
+    /// Position of the slide's first frame in the carousel, printed on roll film.
+    public let frameNumber: Int
 
-    public init(slide: Slide, format: Format) {
+    public init(slide: Slide, format: Format, frameNumber: Int = 1) {
         self.slide = slide
         self.format = format
+        self.frameNumber = frameNumber
     }
 
     public var frameSize: CGSize { CGSize(width: format.width, height: format.height) }
@@ -32,9 +35,23 @@ public struct SlideLayout: Sendable {
         return canvas.insetBy(dx: max(border, 0), dy: max(border, 0))
     }
 
-    /// Slot areas inside `content`, row by row, with the gap between rows and columns.
-    public var slots: [CGRect] {
+    /// What the film edge takes from `content`, scaled down where it would leave the photos no room.
+    public var filmEdgeInsets: FrameInsets {
+        let insets = slide.style.filmEdgeInsets
         let area = content
+        let factor = min(1, area.width * 0.8 / max(insets.left + insets.right, 1), area.height * 0.8 / max(insets.top + insets.bottom, 1))
+        return insets.scaled(factor)
+    }
+
+    /// `content` inside the film edge: where the photos go.
+    private var photoArea: CGRect {
+        let area = content, insets = filmEdgeInsets
+        return CGRect(x: area.minX + insets.left, y: area.minY + insets.top, width: area.width - insets.left - insets.right, height: area.height - insets.top - insets.bottom)
+    }
+
+    /// Slot areas inside `content` and the film edge, row by row, with the gap between rows and columns.
+    public var slots: [CGRect] {
+        let area = photoArea
         let rows = slide.layout.slotCount
         let columns = max(slide.columns, 1)
         let gap = clamp(slide.style.gap, 0, SlideStyle.maxGap)
@@ -58,15 +75,18 @@ public struct SlideLayout: Sendable {
         Self.mediaRect(in: visibleArea(slot: index), mediaSize: mediaSize, fit: slide.style.fit, crop: crop)
     }
 
-    /// Where the film edge goes: once around the visible parts of all photos together.
+    /// Where the film edge goes: once around the visible parts of all photos together, its outer edge for frames.
     /// `mediaSizes` maps a slot index to its photo's pixel size; slots without a size are skipped.
     public func filmEdgeRect(mediaSizes: [Int: CGSize]) -> CGRect {
-        mediaSizes.reduce(CGRect.null) { union, entry in
+        let photos = mediaSizes.reduce(CGRect.null) { union, entry in
             guard entry.key < slots.count, entry.key < slide.slots.count, let media = slide.slots[entry.key] else { return union }
             let rect = mediaRect(slot: entry.key, mediaSize: entry.value, crop: media.crop)
             let visible = Self.turnedBounds(rect, angle: media.crop.angle).intersection(visibleArea(slot: entry.key))
             return union.union(visible)
         }
+        guard !photos.isEmpty else { return photos }
+        let insets = filmEdgeInsets
+        return CGRect(x: photos.minX - insets.left, y: photos.minY - insets.top, width: photos.width + insets.left + insets.right, height: photos.height + insets.top + insets.bottom)
     }
 
     /// Show Crop: the whole photo scaled down to fit its slot, and the box on it that the slot normally shows.
