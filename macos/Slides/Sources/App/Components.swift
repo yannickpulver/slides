@@ -19,6 +19,34 @@ struct TablerIcon: View {
     }
 }
 
+/// Title, icon and optional second line of a menu item.
+struct MenuLabel: View {
+    let title: String
+    let icon: String
+    var subtitle: String?
+
+    init(_ title: String, icon: String, subtitle: String? = nil) {
+        self.title = title
+        self.icon = icon
+        self.subtitle = subtitle
+    }
+
+    var body: some View {
+        // Menus ignore frames and draw an image at its own size, so the image itself is sized.
+        if let image = NSImage(named: "ti-\(icon)")?.copy() as? NSImage {
+            Image(nsImage: Self.sized(image))
+        }
+        Text(title)
+        if let subtitle { Text(subtitle) }
+    }
+
+    private static func sized(_ image: NSImage) -> NSImage {
+        image.size = NSSize(width: 16, height: 16)
+        image.isTemplate = true
+        return image
+    }
+}
+
 /// A titled group: icon and title above a rounded panel.
 struct Card<Content: View, Accessory: View>: View {
     let title: String
