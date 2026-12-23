@@ -203,17 +203,56 @@ private struct ProjectCard: View {
         .onHover { hovering = $0 }
         .gridDraggable(project, enabled: !posted)
         .contextMenu {
-            Button("Open", action: onOpen)
-            Button("Copy First Slide", action: onCopy)
-            if !posted {
-                Button(inGrid ? "Remove from Grid" : "Add to Grid", action: onToggleGrid)
-                Button("Set Post Date…", action: onSetDate)
-            }
-            Button(posted ? "Mark as Not Posted" : "Mark as Posted", action: onTogglePosted)
-            Button("Show in Finder", action: onReveal)
-            Divider()
-            Button("Move to Trash", role: .destructive, action: onDelete)
+            ProjectMenu(
+                inGrid: inGrid,
+                posted: posted,
+                postDate: schedule.dates[project.id],
+                copyTitle: "Copy First Slide",
+                onOpen: onOpen,
+                onCopy: onCopy,
+                onToggleGrid: onToggleGrid,
+                onSetDate: onSetDate,
+                onTogglePosted: onTogglePosted,
+                onReveal: onReveal,
+                onDelete: onDelete
+            )
         }
+    }
+}
+
+/// Right-click menu of a project: open, publishing, sharing, then trash.
+private struct ProjectMenu: View {
+    let inGrid: Bool
+    let posted: Bool
+    let postDate: Date?
+    let copyTitle: String
+    let onOpen: () -> Void
+    let onCopy: () -> Void
+    let onToggleGrid: () -> Void
+    let onSetDate: () -> Void
+    let onTogglePosted: () -> Void
+    let onReveal: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        Button(action: onOpen) { MenuLabel("Open", icon: "arrow-up-right") }
+        Divider()
+        if !posted {
+            Button(action: onToggleGrid) { MenuLabel(inGrid ? "Remove from Grid" : "Add to Grid", icon: "brand-instagram") }
+            Button(action: onSetDate) {
+                MenuLabel(
+                    postDate == nil ? "Set Post Date…" : "Change Post Date…",
+                    icon: "clock",
+                    subtitle: postDate?.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute())
+                )
+            }
+        }
+        Button(action: onTogglePosted) { MenuLabel(posted ? "Mark as Not Posted" : "Mark as Posted", icon: "circle-check") }
+        Divider()
+        Button(action: onCopy) { MenuLabel(copyTitle, icon: "copy") }
+        Button(action: onReveal) { MenuLabel("Show in Finder", icon: "folder") }
+        Divider()
+        Button(role: .destructive, action: onDelete) { MenuLabel("Move to Trash", icon: "trash") }
     }
 }
 
@@ -281,11 +320,19 @@ struct ProjectFilmstrip: View {
                             // Any slide drags its whole project: the grid shows the first one.
                             .gridDraggable(project, enabled: !posted)
                             .contextMenu {
-                                Button("Open") { onOpen(slide.id) }
-                                Button("Copy") { onCopy(slide.id) }
-                                Button("Show in Finder", action: onReveal)
-                                Divider()
-                                Button("Move to Trash", role: .destructive, action: onDelete)
+                                ProjectMenu(
+                                    inGrid: inGrid,
+                                    posted: posted,
+                                    postDate: schedule.dates[project.id],
+                                    copyTitle: "Copy Slide",
+                                    onOpen: { onOpen(slide.id) },
+                                    onCopy: { onCopy(slide.id) },
+                                    onToggleGrid: onToggleGrid,
+                                    onSetDate: onSetDate,
+                                    onTogglePosted: onTogglePosted,
+                                    onReveal: onReveal,
+                                    onDelete: onDelete
+                                )
                             }
                     }
                 }
@@ -295,15 +342,19 @@ struct ProjectFilmstrip: View {
             }
         }
         .contextMenu {
-            Button("Open") { onOpen(nil) }
-            if !posted {
-                Button(inGrid ? "Remove from Grid" : "Add to Grid", action: onToggleGrid)
-                Button("Set Post Date…", action: onSetDate)
-            }
-            Button(posted ? "Mark as Not Posted" : "Mark as Posted", action: onTogglePosted)
-            Button("Show in Finder", action: onReveal)
-            Divider()
-            Button("Move to Trash", role: .destructive, action: onDelete)
+            ProjectMenu(
+                inGrid: inGrid,
+                posted: posted,
+                postDate: schedule.dates[project.id],
+                copyTitle: "Copy First Slide",
+                onOpen: { onOpen(nil) },
+                onCopy: { if let first = project.slides.first { onCopy(first.id) } },
+                onToggleGrid: onToggleGrid,
+                onSetDate: onSetDate,
+                onTogglePosted: onTogglePosted,
+                onReveal: onReveal,
+                onDelete: onDelete
+            )
         }
     }
 }
