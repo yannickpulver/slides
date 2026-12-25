@@ -52,6 +52,8 @@ tuist install && tuist generate
 
 A release builds when `VERSION` changes on `main`.
 
+When the GitHub Mac runners are stuck, release from a Mac: `scripts/release.sh` on the pushed release branch, then `scripts/release.sh --publish`, then merge. Merging first would let the workflow release the same version too.
+
 ## License
 
 MIT
