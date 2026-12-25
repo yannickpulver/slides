@@ -26,16 +26,16 @@ struct CameraInfoTests {
         #expect(info.takenText(locale: Locale(identifier: "en_GB")) == "29 Mar 2026, 2:30")
     }
 
-    @Test func dateAloneIsNotEmpty() {
+    @Test func dateAloneSaysNothingAboutTheCamera() {
         let info = CameraInfo(url: photo(exif: [kCGImagePropertyExifDateTimeOriginal: "2026:11:14 16:32:05"]))
-        #expect(info.camera == nil && info.lens == nil && info.exposure.isEmpty)
-        #expect(!info.isEmpty)
+        #expect(info.taken != nil)
+        #expect(info.isEmpty)
     }
 
     /// The TIFF date is when the file was last changed, not when the photo was taken.
     @Test func ignoresUnsetAndEditDates() {
         #expect(CameraInfo(url: photo(exif: [kCGImagePropertyExifDateTimeOriginal: "0000:00:00 00:00:00"])).taken == nil)
-        #expect(CameraInfo(url: photo(tiff: [kCGImagePropertyTIFFDateTime: "2026:11:14 16:32:05"])).isEmpty)
+        #expect(CameraInfo(url: photo(tiff: [kCGImagePropertyTIFFDateTime: "2026:11:14 16:32:05"])).taken == nil)
     }
 
     @Test func readsCameraLensAndExposure() {

@@ -25,7 +25,8 @@ public struct CameraInfo: Sendable {
         exposure = [focal, aperture, shutter, iso].compactMap { $0 }
     }
 
-    public var isEmpty: Bool { camera == nil && lens == nil && exposure.isEmpty && taken == nil }
+    /// Nothing about the camera; the date may still be known.
+    public var isEmpty: Bool { camera == nil && lens == nil && exposure.isEmpty }
 
     /// "14 Nov 2026, 16:32", in the Mac's date style and with the time the camera showed.
     public func takenText(locale: Locale = .autoupdatingCurrent) -> String? {

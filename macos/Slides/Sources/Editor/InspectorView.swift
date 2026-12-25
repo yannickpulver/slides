@@ -23,6 +23,7 @@ struct InspectorView: View {
                 PhotoCard(editor: editor, slide: slide)
                 FilmEdgeCard(editor: editor, slide: slide)
                 CameraCard(editor: editor, slide: slide)
+                FileInfoCard(editor: editor, slide: slide)
                 FreePhotosCard(editor: editor)
                 CaptionCard(editor: editor)
                 ExportCard(editor: editor)
@@ -593,57 +594,78 @@ private struct FilmEdgeCard: View {
     }
 }
 
-/// Camera, lens, date, exposure and source folder of the slide's photos, or of the selected free photo.
-/// Hidden when nothing is known.
+/// Camera, lens and exposure of the slide's photos, or of the selected free photo.
+/// Hidden when no file says.
 private struct CameraCard: View {
     let editor: EditorModel
     let slide: Slide
 
-    private var photos: [(info: CameraInfo, origin: String?)] {
-        let photos = editor.selectedPhoto.map { [(file: $0.file, origin: $0.origin)] }
-            ?? slide.slots.compactMap(\.self).filter { $0.kind == .image }.map { (file: $0.file, origin: $0.origin) }
-        return photos
-            .map { (info: MediaCache.shared.camera(for: editor.mediaURL($0.file)), origin: $0.origin) }
-            .filter { !$0.info.isEmpty || $0.origin != nil }
-    }
-
     var body: some View {
-        let photos = photos
-        if !photos.isEmpty {
+        let infos = editor.photoInfos(of: slide).map(\.info).filter { !$0.isEmpty }
+        if !infos.isEmpty {
             Card(title: "Camera", icon: "camera") {
-                ForEach(photos.indices, id: \.self) { index in
+                ForEach(infos.indices, id: \.self) { index in
                     if index > 0 { Divider() }
-                    CameraDetails(info: photos[index].info, origin: photos[index].origin)
+                    CameraDetails(info: infos[index])
                 }
             }
         }
     }
 }
 
-/// Like the info panel in Photos: body in bold, lens and date below, exposure in a strip, then the source folder.
+/// Date taken and source folder of the slide's photos, or of the selected free photo.
+/// Hidden when neither is known.
+private struct FileInfoCard: View {
+    let editor: EditorModel
+    let slide: Slide
+
+    var body: some View {
+        let photos = editor.photoInfos(of: slide).filter { $0.info.taken != nil || $0.origin != nil }
+        if !photos.isEmpty {
+            Card(title: "File Info", icon: "file-info") {
+                ForEach(photos.indices, id: \.self) { index in
+                    if index > 0 { Divider() }
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let taken = photos[index].info.takenText() {
+                            Text(taken).textSelection(.enabled)
+                        }
+                        if let origin = photos[index].origin {
+                            SourceFolderLink(file: URL(filePath: origin))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private extension EditorModel {
+    /// What the selected free photo's file says and where it came from, or the same for each slot photo.
+    func photoInfos(of slide: Slide) -> [(info: CameraInfo, origin: String?)] {
+        let photos = selectedPhoto.map { [(file: $0.file, origin: $0.origin)] }
+            ?? slide.slots.compactMap(\.self).filter { $0.kind == .image }.map { (file: $0.file, origin: $0.origin) }
+        return photos.map { (info: MediaCache.shared.camera(for: mediaURL($0.file)), origin: $0.origin) }
+    }
+}
+
+/// Like the info panel in Photos: body in bold, lens below, exposure in a strip.
 private struct CameraDetails: View {
     let info: CameraInfo
-    let origin: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if info.camera != nil || info.lens != nil || info.taken != nil {
-                VStack(alignment: .leading, spacing: 2) {
-                    if let camera = info.camera {
-                        Text(camera).fontWeight(.semibold)
-                    }
-                    if let lens = info.lens {
-                        Text(lens).foregroundStyle(.secondary)
-                    }
-                    if let taken = info.takenText() {
-                        Text(taken).foregroundStyle(.secondary)
-                    }
+            VStack(alignment: .leading, spacing: 2) {
+                if let camera = info.camera {
+                    Text(camera).fontWeight(.semibold)
                 }
-                // Wraps instead of widening the inspector.
-                .fixedSize(horizontal: false, vertical: true)
-                .layoutPriority(-1)
-                .textSelection(.enabled)
+                if let lens = info.lens {
+                    Text(lens).foregroundStyle(.secondary)
+                }
             }
+            // Wraps instead of widening the inspector.
+            .fixedSize(horizontal: false, vertical: true)
+            .layoutPriority(-1)
+            .textSelection(.enabled)
             if !info.exposure.isEmpty {
                 HStack(spacing: 0) {
                     ForEach(info.exposure.indices, id: \.self) { index in
@@ -664,7 +686,6 @@ private struct CameraDetails: View {
                 .padding(.horizontal, 10)
                 .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
             }
-            if let origin { SourceFolderLink(file: URL(filePath: origin)) }
         }
     }
 }
