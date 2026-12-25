@@ -23,6 +23,7 @@ struct InspectorView: View {
                 PhotoCard(editor: editor, slide: slide)
                 FilmEdgeCard(editor: editor, slide: slide)
                 CameraCard(editor: editor, slide: slide)
+                FileInfoCard(editor: editor, slide: slide)
                 FreePhotosCard(editor: editor)
                 CaptionCard(editor: editor)
                 ExportCard(editor: editor)
@@ -599,16 +600,8 @@ private struct CameraCard: View {
     let editor: EditorModel
     let slide: Slide
 
-    private var infos: [CameraInfo] {
-        let files = editor.selectedPhoto.map { [$0.file] }
-            ?? slide.slots.compactMap { $0?.kind == .image ? $0?.file : nil }
-        return files
-            .map { MediaCache.shared.camera(for: editor.mediaURL($0)) }
-            .filter { !$0.isEmpty }
-    }
-
     var body: some View {
-        let infos = infos
+        let infos = editor.photoInfos(of: slide).map(\.info).filter { !$0.isEmpty }
         if !infos.isEmpty {
             Card(title: "Camera", icon: "camera") {
                 ForEach(infos.indices, id: \.self) { index in
@@ -617,6 +610,41 @@ private struct CameraCard: View {
                 }
             }
         }
+    }
+}
+
+/// Date taken and source folder of the slide's photos, or of the selected free photo.
+/// Hidden when neither is known.
+private struct FileInfoCard: View {
+    let editor: EditorModel
+    let slide: Slide
+
+    var body: some View {
+        let photos = editor.photoInfos(of: slide).filter { $0.info.taken != nil || $0.origin != nil }
+        if !photos.isEmpty {
+            Card(title: "File Info", icon: "file-info") {
+                ForEach(photos.indices, id: \.self) { index in
+                    if index > 0 { Divider() }
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let taken = photos[index].info.takenText() {
+                            Text(taken).textSelection(.enabled)
+                        }
+                        if let origin = photos[index].origin {
+                            SourceFolderLink(file: URL(filePath: origin))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private extension EditorModel {
+    /// What the selected free photo's file says and where it came from, or the same for each slot photo.
+    func photoInfos(of slide: Slide) -> [(info: CameraInfo, origin: String?)] {
+        let photos = selectedPhoto.map { [(file: $0.file, origin: $0.origin)] }
+            ?? slide.slots.compactMap(\.self).filter { $0.kind == .image }.map { (file: $0.file, origin: $0.origin) }
+        return photos.map { (info: MediaCache.shared.camera(for: mediaURL($0.file)), origin: $0.origin) }
     }
 }
 
@@ -659,6 +687,48 @@ private struct CameraDetails: View {
                 .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
             }
         }
+    }
+}
+
+/// Folder a photo was imported from; a click shows the original in Finder.
+/// Greyed out while the original can't be found (moved, or its drive is offline).
+private struct SourceFolderLink: View {
+    let file: URL
+    @State private var found = true
+
+    var body: some View {
+        Button {
+            Task {
+                await check()
+                if found { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                TablerIcon("folder", size: 14)
+                Text(file.deletingLastPathComponent().lastPathComponent)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        }
+        .buttonStyle(.link)
+        .foregroundStyle(found ? AnyShapeStyle(.link) : AnyShapeStyle(.tertiary))
+        .disabled(!found)
+        .help(found ? "Show \(file.path) in Finder" : "Original not found: \(file.path)")
+        .task(id: file) { await check() }
+        // The original may have moved or its drive come back while another app was in front.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await check() }
+        }
+    }
+
+    private func check() async {
+        found = await Self.exists(file)
+    }
+
+    /// Off the main thread: a network drive that went away can take seconds to answer.
+    @concurrent
+    private static func exists(_ file: URL) async -> Bool {
+        FileManager.default.fileExists(atPath: file.path)
     }
 }
 

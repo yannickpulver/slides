@@ -8,5 +8,6 @@ fastlane/mac-api-key.json
 macos/*.xcodeproj
 macos/*.xcworkspace
 macos/Derived/
+macos/.build/
 macos/SlidesCore/.build/
 macos/SlidesCore/.swiftpm/

@@ -95,9 +95,7 @@ public struct ProjectLibrary: Sendable {
     public func importMedia(_ source: URL, into project: URL) throws -> String {
         let folder = mediaFolder(of: project)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        if source.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL {
-            return source.lastPathComponent
-        }
+        if isMedia(source, of: project) { return source.lastPathComponent }
         let size = Self.fileSize(source)
         let base = source.deletingPathExtension().lastPathComponent
         let ext = source.pathExtension
@@ -110,6 +108,15 @@ public struct ProjectLibrary: Sendable {
         }
         try FileManager.default.copyItem(at: source, to: folder.appending(path: name))
         return name
+    }
+
+    /// Path to remember for an imported file; nil for one that already lies in the project's own `media/`.
+    public func origin(of source: URL, in project: URL) -> String? {
+        isMedia(source, of: project) ? nil : source.standardizedFileURL.path
+    }
+
+    private func isMedia(_ file: URL, of project: URL) -> Bool {
+        file.deletingLastPathComponent().standardizedFileURL == mediaFolder(of: project).standardizedFileURL
     }
 
     static func fileSize(_ url: URL) -> Int? {

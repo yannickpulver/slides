@@ -19,17 +19,20 @@ public struct FreePhoto: Codable, Equatable, Sendable, Identifiable {
     /// Rotation in degrees, clockwise, around the center.
     public var angle = 0.0
     public var frame: PhotoFrame? = PhotoFrame()
+    /// Path of the file it was imported from; nil in projects from before it.
+    public var origin: String?
 
-    public init(file: String, x: Double, y: Double, width: Double, aspect: Double) {
+    public init(file: String, x: Double, y: Double, width: Double, aspect: Double, origin: String? = nil) {
         self.file = file
         self.x = x
         self.y = y
         self.width = width
         self.aspect = aspect
+        self.origin = origin
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, file, x, y, width, aspect, angle, frame
+        case id, file, x, y, width, aspect, angle, frame, origin
     }
 
     /// Missing values fall back to the defaults, so later additions keep older projects readable.
@@ -43,6 +46,7 @@ public struct FreePhoto: Codable, Equatable, Sendable, Identifiable {
         aspect = try c.decode(Double.self, forKey: .aspect)
         angle = (try? c.decodeIfPresent(Double.self, forKey: .angle)) ?? 0
         frame = try? c.decodeIfPresent(PhotoFrame.self, forKey: .frame)
+        origin = try? c.decodeIfPresent(String.self, forKey: .origin)
     }
 
     public var height: Double { width * aspect }

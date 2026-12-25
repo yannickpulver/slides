@@ -327,7 +327,7 @@ final class EditorModel {
             // About half the frame, so it reads as placed on the slide rather than filling it.
             let width = min(format.width * 0.55, format.height * 0.55 / aspect).rounded()
             let offset = Double(index) * 24
-            var photo = FreePhoto(file: item.file, x: canvas.midX + offset, y: canvas.midY + offset, width: width, aspect: aspect)
+            var photo = FreePhoto(file: item.file, x: canvas.midX + offset, y: canvas.midY + offset, width: width, aspect: aspect, origin: item.origin)
             configure(&photo)
             photos.append(photo)
         }
@@ -401,7 +401,7 @@ final class EditorModel {
         urls.compactMap { source in
             guard let kind = MediaLoader.kind(of: source),
                   let file = try? library.importMedia(source, into: project) else { return nil }
-            return Media(file: file, kind: kind)
+            return Media(file: file, kind: kind, origin: library.origin(of: source, in: project))
         }
     }
 
