@@ -29,7 +29,7 @@ esac
 
 VERSION=$(tr -d '[:space:]' < VERSION)
 SHA=$(git rev-parse HEAD)
-OUT="$PWD/macos/Derived/release/$VERSION-${SHA:0:8}"
+OUT="$PWD/macos/.build/release/$VERSION-${SHA:0:8}"
 APP="$OUT/export/Slides.app"
 ZIP="$OUT/Slides-$VERSION.zip"
 APPCAST="$OUT/appcast.xml"
@@ -61,7 +61,7 @@ if [ ! -f "$APPCAST" ]; then
   xcodebuild archive \
     -workspace macos/Slides.xcworkspace -scheme Slides -configuration Release \
     -destination "generic/platform=macOS" \
-    -derivedDataPath macos/Derived/release/DerivedData \
+    -derivedDataPath macos/.build/release/DerivedData \
     -archivePath "$OUT/Slides.xcarchive" \
     ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
     CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Developer ID Application" \
@@ -85,7 +85,7 @@ if [ ! -f "$APPCAST" ]; then
   codesign --verify --deep --strict "$APP"
 
   step "Sign the update"
-  SIGN=$(find macos/Derived/release/DerivedData/SourcePackages/artifacts -path '*/Sparkle/bin/sign_update' | head -n 1)
+  SIGN=$(find macos/.build/release/DerivedData/SourcePackages/artifacts -path '*/Sparkle/bin/sign_update' | head -n 1)
   # Prints `sparkle:edSignature="…" length="…"`, the attributes of <enclosure>.
   SIGNATURE=$("$SIGN" "$ZIP")
   # Same feed as in .github/workflows/release.yml. Written last: it marks a finished build.
