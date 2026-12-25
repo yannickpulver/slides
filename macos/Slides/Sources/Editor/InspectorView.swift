@@ -593,51 +593,57 @@ private struct FilmEdgeCard: View {
     }
 }
 
-/// Camera, lens and exposure of the slide's photos, or of the selected free photo.
-/// Hidden when no file says.
+/// Camera, lens, date, exposure and source folder of the slide's photos, or of the selected free photo.
+/// Hidden when nothing is known.
 private struct CameraCard: View {
     let editor: EditorModel
     let slide: Slide
 
-    private var infos: [CameraInfo] {
-        let files = editor.selectedPhoto.map { [$0.file] }
-            ?? slide.slots.compactMap { $0?.kind == .image ? $0?.file : nil }
-        return files
-            .map { MediaCache.shared.camera(for: editor.mediaURL($0)) }
-            .filter { !$0.isEmpty }
+    private var photos: [(info: CameraInfo, origin: String?)] {
+        let photos = editor.selectedPhoto.map { [(file: $0.file, origin: $0.origin)] }
+            ?? slide.slots.compactMap(\.self).filter { $0.kind == .image }.map { (file: $0.file, origin: $0.origin) }
+        return photos
+            .map { (info: MediaCache.shared.camera(for: editor.mediaURL($0.file)), origin: $0.origin) }
+            .filter { !$0.info.isEmpty || $0.origin != nil }
     }
 
     var body: some View {
-        let infos = infos
-        if !infos.isEmpty {
+        let photos = photos
+        if !photos.isEmpty {
             Card(title: "Camera", icon: "camera") {
-                ForEach(infos.indices, id: \.self) { index in
+                ForEach(photos.indices, id: \.self) { index in
                     if index > 0 { Divider() }
-                    CameraDetails(info: infos[index])
+                    CameraDetails(info: photos[index].info, origin: photos[index].origin)
                 }
             }
         }
     }
 }
 
-/// Like the info panel in Photos: body in bold, lens below, exposure in a strip.
+/// Like the info panel in Photos: body in bold, lens and date below, exposure in a strip, then the source folder.
 private struct CameraDetails: View {
     let info: CameraInfo
+    let origin: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                if let camera = info.camera {
-                    Text(camera).fontWeight(.semibold)
+            if info.camera != nil || info.lens != nil || info.taken != nil {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let camera = info.camera {
+                        Text(camera).fontWeight(.semibold)
+                    }
+                    if let lens = info.lens {
+                        Text(lens).foregroundStyle(.secondary)
+                    }
+                    if let taken = info.takenText() {
+                        Text(taken).foregroundStyle(.secondary)
+                    }
                 }
-                if let lens = info.lens {
-                    Text(lens).foregroundStyle(.secondary)
-                }
+                // Wraps instead of widening the inspector.
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(-1)
+                .textSelection(.enabled)
             }
-            // Wraps instead of widening the inspector.
-            .fixedSize(horizontal: false, vertical: true)
-            .layoutPriority(-1)
-            .textSelection(.enabled)
             if !info.exposure.isEmpty {
                 HStack(spacing: 0) {
                     ForEach(info.exposure.indices, id: \.self) { index in
@@ -658,7 +664,50 @@ private struct CameraDetails: View {
                 .padding(.horizontal, 10)
                 .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
             }
+            if let origin { SourceFolderLink(file: URL(filePath: origin)) }
         }
+    }
+}
+
+/// Folder a photo was imported from; a click shows the original in Finder.
+/// Greyed out while the original can't be found (moved, or its drive is offline).
+private struct SourceFolderLink: View {
+    let file: URL
+    @State private var found = true
+
+    var body: some View {
+        Button {
+            Task {
+                await check()
+                if found { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                TablerIcon("folder", size: 14)
+                Text(file.deletingLastPathComponent().lastPathComponent)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        }
+        .buttonStyle(.link)
+        .foregroundStyle(found ? AnyShapeStyle(.link) : AnyShapeStyle(.tertiary))
+        .disabled(!found)
+        .help(found ? "Show \(file.path) in Finder" : "Original not found: \(file.path)")
+        .task(id: file) { await check() }
+        // The original may have moved or its drive come back while another app was in front.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await check() }
+        }
+    }
+
+    private func check() async {
+        found = await Self.exists(file)
+    }
+
+    /// Off the main thread: a network drive that went away can take seconds to answer.
+    @concurrent
+    private static func exists(_ file: URL) async -> Bool {
+        FileManager.default.fileExists(atPath: file.path)
     }
 }
 

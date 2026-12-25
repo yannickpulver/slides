@@ -147,11 +147,14 @@ public struct Media: Codable, Equatable, Sendable {
     public var file: String
     public var kind: Kind
     public var crop = Crop()
+    /// Path of the file it was imported from. Optional, so projects from before it still open.
+    public var origin: String?
 
-    public init(file: String, kind: Kind, crop: Crop = Crop()) {
+    public init(file: String, kind: Kind, crop: Crop = Crop(), origin: String? = nil) {
         self.file = file
         self.kind = kind
         self.crop = crop
+        self.origin = origin
     }
 
     public enum Kind: String, Codable, Sendable {

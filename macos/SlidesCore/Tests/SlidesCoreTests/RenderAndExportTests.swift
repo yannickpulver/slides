@@ -383,4 +383,35 @@ struct LibraryTests {
         let different = Fixtures.writePNG(Fixtures.image(width: 50, height: 50, color: .white), named: "a.png", in: other)
         #expect(try library.importMedia(different, into: url) == "a-1.png")
     }
+
+    @Test func originIsThePathOutsideTheProject() throws {
+        let folder = Fixtures.tempFolder()
+        let library = ProjectLibrary(root: folder.appending(path: "lib"))
+        let (_, url) = try library.create(name: "P")
+        let photo = Fixtures.writePNG(Fixtures.image(width: 10, height: 10, color: .black), named: "a.png", in: folder)
+        #expect(library.origin(of: photo, in: url) == photo.standardizedFileURL.path)
+        let file = try library.importMedia(photo, into: url)
+        #expect(library.origin(of: library.mediaURL(file, in: url), in: url) == nil)
+    }
+
+    @Test func originSurvivesSavingAndOlderProjectsOpenWithoutIt() throws {
+        let library = ProjectLibrary(root: Fixtures.tempFolder())
+        var (project, url) = try library.create(name: "P")
+        project.slides[0].place([Media(file: "a.jpg", kind: .image, origin: "/Photos/Trip/a.jpg")], at: nil)
+        project.slides[0].addFreePhoto(FreePhoto(file: "b.jpg", x: 0, y: 0, width: 100, aspect: 1, origin: "/Photos/Trip/b.jpg"))
+        try library.save(project, at: url)
+        #expect(try library.load(url) == project)
+
+        // A project from before the origin has no such key.
+        let file = url.appending(path: ProjectLibrary.projectFile)
+        let lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n")
+        let old = lines.filter { !$0.contains("\"origin\"") }.joined(separator: "\n")
+        #expect(old.split(separator: "\n").count == lines.count - 2)
+        try old.write(to: file, atomically: true, encoding: .utf8)
+        let slide = try library.load(url).slides[0]
+        #expect(slide.slots[0]?.file == "a.jpg")
+        #expect(slide.slots[0]?.origin == nil)
+        #expect(slide.freePhotos[0].file == "b.jpg")
+        #expect(slide.freePhotos[0].origin == nil)
+    }
 }
