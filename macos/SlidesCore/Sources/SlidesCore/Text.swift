@@ -202,7 +202,11 @@ extension TextBox {
 
     /// A point of the turned box, given in parts of its size from the middle: (-0.5, -0.5) is the top-left corner.
     public func point(at unit: CGPoint) -> CGPoint {
-        let rect = TextRenderer.rect(of: self)
+        point(at: unit, in: TextRenderer.rect(of: self))
+    }
+
+    /// Takes the box's upright rect, so several points measure the text only once.
+    private func point(at unit: CGPoint, in rect: CGRect) -> CGPoint {
         let radians = angle * .pi / 180
         let dx = unit.x * rect.width, dy = unit.y * rect.height
         return CGPoint(x: rect.midX + dx * cos(radians) - dy * sin(radians), y: rect.midY + dx * sin(radians) + dy * cos(radians))
@@ -210,7 +214,8 @@ extension TextBox {
 
     /// Corners of the turned box: top left, top right, bottom right, bottom left.
     public var corners: [CGPoint] {
-        [CGPoint(x: -0.5, y: -0.5), CGPoint(x: 0.5, y: -0.5), CGPoint(x: 0.5, y: 0.5), CGPoint(x: -0.5, y: 0.5)].map(point(at:))
+        let rect = TextRenderer.rect(of: self)
+        return [CGPoint(x: -0.5, y: -0.5), CGPoint(x: 0.5, y: -0.5), CGPoint(x: 0.5, y: 0.5), CGPoint(x: -0.5, y: 0.5)].map { point(at: $0, in: rect) }
     }
 
     /// Whether `point` (canvas pixels) lies on the turned box, grown by `margin` on each side.

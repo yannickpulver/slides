@@ -31,9 +31,9 @@ _Avoid_: Grid image
 The part of a video, from start to end, that plays and exports. The file in the project stays whole.
 _Avoid_: Cut (that's a panorama's), clip, crop
 
-**Free photo**:
-A still image placed anywhere on a slide's canvas, like free text. Always shown whole, keeps its aspect ratio, and can be moved, resized, rotated and given a photo frame. Shares one back-to-front order with free text, above the slot photos.
-_Avoid_: Sticker, floating image
+**Photo layer**:
+A still image placed anywhere on a slide's canvas, like free text. Always shown whole, keeps its aspect ratio, and can be moved, resized, rotated and given a photo frame. Shares one back-to-front order with free text, above the slot photos. The code and the MCP tools call it `FreePhoto` / `free_photo`.
+_Avoid_: Free photo, sticker, floating image
 
 **Planned tile**:
 One spot in the Instagram grid before the latest posts: a project (shown with its first slide), an image added in Gridline, or a placeholder.
@@ -48,11 +48,11 @@ Text placed anywhere on a slide's canvas.
 _Avoid_: Caption, label
 
 **Gradient**:
-A soft blend between two colors, or from a color to nothing, over a slide's whole canvas. Linear or radial; its two ends set where it runs. Shares the back-to-front order with free text and free photos, and starts out right behind the text.
+A soft blend between two colors, or from a color to nothing, over a slide's whole canvas. Linear or radial; its two ends set where it runs. Shares the back-to-front order with free text and photo layers, and starts out right behind the text.
 _Avoid_: Overlay, scrim, vignette
 
 **Layer**:
-One free text, free photo or gradient in a slide's back-to-front order. The slot photos are always behind all layers.
+One free text, photo layer or gradient in a slide's back-to-front order. The slot photos are always behind all layers.
 _Avoid_: Item, element
 
 **Border**:
@@ -60,5 +60,5 @@ The slide-wide inset around each slot photo, where the background shows through.
 _Avoid_: Padding, margin
 
 **Photo frame**:
-The colored edge around one free photo, even on all sides.
+The colored edge around one photo layer, even on all sides.
 _Avoid_: Border (that's the slide's inset), outline, stroke

@@ -17,18 +17,21 @@ struct LayersCard: View {
         // The front item is last in the slide but on top in the list.
         let layers = Array(slide.freeItems.reversed())
         Card(title: "Layers", icon: "stack-2") {
-            Menu {
-                Button("Text") { editor.startPlacingText() }
-                Button("Free Photo…") { editor.pickFreePhotos() }
-                Button("Gradient") { editor.addGradient() }
-            } label: {
-                TablerIcon("plus", size: 15)
+            HStack(spacing: 12) {
+                Button(action: editor.toggleTextTool) {
+                    TablerIcon("typography", size: 15)
+                        .foregroundStyle(editor.placingText ? Color.accentColor : .secondary)
+                }
+                .accessibilityLabel("Add text")
+                .help("Add text (T): click on the slide, or drag for a fixed width")
+                Button(action: editor.pickFreePhotos) { TablerIcon("photo-plus", size: 15).foregroundStyle(Color.secondary) }
+                    .accessibilityLabel("Add photo layer")
+                    .help("Add photo layer")
+                Button { editor.addGradient() } label: { TablerIcon("gradient", size: 15).foregroundStyle(Color.secondary) }
+                    .accessibilityLabel("Add gradient")
+                    .help("Add gradient")
             }
-            .menuStyle(.button)
             .buttonStyle(.borderless)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Add layer")
         } content: {
             VStack(spacing: 0) {
                 ZStack(alignment: .top) {
@@ -104,7 +107,7 @@ struct LayersCard: View {
         case .text(let box):
             let line = box.text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
             return line.isEmpty ? "Text" : line
-        case .photo: return "Free photo"
+        case .photo: return "Photo"
         case .gradient(let gradient): return "\(gradient.shape.name) gradient"
         }
     }

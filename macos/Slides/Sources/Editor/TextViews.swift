@@ -137,7 +137,7 @@ struct FreeItemsOverlay: View {
                             x: (start.x + value.translation.width / scale).rounded(),
                             y: (start.y + value.translation.height / scale).rounded()
                         ))
-                        editor.updateText(id, "move") { $0.x = moved.x; $0.y = moved.y }
+                        editor.drag { editor.updateText(id, "move") { $0.x = moved.x; $0.y = moved.y } }
                     }
                     .onEnded { _ in endText() }
             )
@@ -145,12 +145,13 @@ struct FreeItemsOverlay: View {
             .modifier(RotateGestures(enabled: true, onChange: { degrees in
                 let start = begin(box)
                 let angle = Self.normalized(start.angle + degrees)
-                editor.updateText(box.id, "angle") { $0.angle = angle }
+                editor.drag { editor.updateText(box.id, "angle") { $0.angle = angle } }
             }, onEnd: endText))
             .contextMenu { ArrangeMenu(editor: editor, slide: slide, id: box.id) }
         if selected {
+            let corners = box.corners
             ForEach(0..<4, id: \.self) { index in
-                RotateZone(point: box.corners[index].scaled(scale), direction: Self.corners[index], angle: box.angle, corner: index) { value in
+                RotateZone(point: corners[index].scaled(scale), direction: Self.corners[index], angle: box.angle, corner: index) { value in
                     rotate(box, from: value.startLocation, to: value.location)
                 } onEnd: {
                     endText()
@@ -164,7 +165,7 @@ struct FreeItemsOverlay: View {
                 }
             }
             ForEach(0..<4, id: \.self) { index in
-                CornerHandle(point: box.corners[index].scaled(scale), index: index) { value in
+                CornerHandle(point: corners[index].scaled(scale), index: index) { value in
                     scale(box, corner: index, by: value.translation)
                 } onEnd: {
                     endText()
@@ -199,7 +200,7 @@ struct FreeItemsOverlay: View {
         var resized = start
         resized.width = max((start.width ?? TextRenderer.size(of: start).width) + along * (side < 0 ? -1 : 1), 8).rounded()
         resized.keep(CGPoint(x: -side, y: -0.5), of: start)
-        editor.updateText(box.id, "width") { $0.width = resized.width; $0.x = resized.x; $0.y = resized.y }
+        editor.drag { editor.updateText(box.id, "width") { $0.width = resized.width; $0.x = resized.x; $0.y = resized.y } }
     }
 
     /// Dragging a corner scales the text like Figma's scale tool: font size and width grow together, the opposite corner stays put.
@@ -216,7 +217,7 @@ struct FreeItemsOverlay: View {
         let factor = max(((pointer.x - anchor.x) * diagonal.x + (pointer.y - anchor.y) * diagonal.y) / length, 0.01)
         var scaled = start
         scaled.scale(by: factor, keeping: opposite)
-        editor.updateText(box.id, "scale") { $0.size = scaled.size; $0.width = scaled.width; $0.x = scaled.x; $0.y = scaled.y }
+        editor.drag { editor.updateText(box.id, "scale") { $0.size = scaled.size; $0.width = scaled.width; $0.x = scaled.x; $0.y = scaled.y } }
     }
 
     /// Turns the box by the angle the pointer swept around its middle. ⇧ snaps to 15°.
@@ -226,7 +227,7 @@ struct FreeItemsOverlay: View {
         let swept = atan2(location.y - rect.midY, location.x - rect.midX) - atan2(startLocation.y - rect.midY, startLocation.x - rect.midX)
         var angle = Self.normalized(start.angle + swept * 180 / .pi)
         if NSEvent.modifierFlags.contains(.shift) { angle = Self.normalized((angle / 15).rounded() * 15) }
-        editor.updateText(box.id, "angle") { $0.angle = angle }
+        editor.drag { editor.updateText(box.id, "angle") { $0.angle = angle } }
     }
 
     // MARK: - Editing
@@ -235,7 +236,7 @@ struct FreeItemsOverlay: View {
     private func editing(_ box: TextBox) -> some View {
         let rect = TextRenderer.rect(of: box).scaled(scale)
         InlineTextEditor(box: box, scale: scale) { text in
-            editor.updateText(box.id, "text") { $0.setText(text) }
+            editor.drag { editor.updateText(box.id, "text") { $0.setText(text) } }
         } onEnd: {
             editor.endTextEditing()
         }

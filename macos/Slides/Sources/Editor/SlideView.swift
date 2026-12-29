@@ -11,6 +11,8 @@ struct SlideView: View {
     /// Position of the slide's first frame in the carousel.
     let frameNumber: Int
     var editor: EditorModel?
+    /// The slot files are dragged over.
+    var dropSlot: Int?
     let mediaURL: (String) -> URL
 
     @State private var move: SlotMove?
@@ -32,7 +34,8 @@ struct SlideView: View {
                         scale: scale,
                         editor: editor,
                         mediaURL: mediaURL,
-                        move: $move
+                        move: $move,
+                        dropTargeted: dropSlot == index
                     )
                     // The photo being moved goes over the others.
                     .zIndex(move?.from == index ? 1 : 0)

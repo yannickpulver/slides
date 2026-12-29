@@ -108,12 +108,38 @@ struct PixelSlider: View {
 
     var body: some View {
         Row(label: label) {
-            Slider(value: Binding(get: { value }, set: { onChange($0.rounded()) }), in: range)
-                .controlSize(.small)
-            NumberField(value: value, placeholder: "0", suffix: "px", help: "\(label) in pixels, \(Int(range.lowerBound))–\(Int(range.upperBound))") { value in
-                onChange(min(max((value ?? range.lowerBound).rounded(), range.lowerBound), range.upperBound))
+            LiveSlider(value: value, range: range, onChange: onChange) { shown in
+                NumberField(value: shown, placeholder: "0", suffix: "px", help: "\(label) in pixels, \(Int(range.lowerBound))–\(Int(range.upperBound))") { value in
+                    onChange(min(max((value ?? range.lowerBound).rounded(), range.lowerBound), range.upperBound))
+                }
             }
-            .frame(width: 64)
         }
+    }
+}
+
+/// Slider with the field for its number. While it moves, both show the slider's own value: the slide follows
+/// right away, the rest of the inspector once the slider pauses, see `EditorModel.settled`.
+struct LiveSlider<Field: View>: View {
+    let value: Double
+    let range: ClosedRange<Double>
+    /// 1 moves in whole numbers, 10 in tenths.
+    var stepsPerUnit = 1.0
+    let onChange: (Double) -> Void
+    /// Gets the value to show.
+    @ViewBuilder let field: (Double) -> Field
+
+    @Environment(EditorModel.self) private var editor
+    @State private var live: Double?
+
+    var body: some View {
+        let shown = live ?? value
+        Slider(value: Binding(get: { shown }, set: { raw in
+            let new = (raw * stepsPerUnit).rounded() / stepsPerUnit
+            live = new
+            editor.drag { onChange(new) }
+        }), in: range)
+            .controlSize(.small)
+            .onChange(of: value) { live = nil }
+        field(shown).frame(width: 64)
     }
 }

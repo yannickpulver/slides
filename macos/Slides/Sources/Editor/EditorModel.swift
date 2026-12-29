@@ -7,7 +7,11 @@ import SlidesCore
 @MainActor
 @Observable
 final class EditorModel {
+    /// Changes with every step of a drag. Of the views, only the canvas reads it; the others read `settled`.
     private(set) var project: Project
+    /// `project` for the views around the canvas: the inspector, filmstrip, toolbar and menu bar.
+    /// It stays put during a drag on the slide, so they don't lay out again on every step.
+    private(set) var settled: Project
     let url: URL
     let library: ProjectLibrary
 
@@ -38,11 +42,14 @@ final class EditorModel {
     @ObservationIgnored weak var undoManager: UndoManager?
     @ObservationIgnored private var lastEdit: (key: String, time: Date)?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var dragging = false
+    @ObservationIgnored private var settleTask: Task<Void, Never>?
     /// What's on disk, so opening and closing without edits leaves the file (and its date) alone.
     @ObservationIgnored private var savedProject: Project
 
     init(project: Project, url: URL, library: ProjectLibrary) {
         self.project = project
+        settled = project
         savedProject = project
         self.url = url
         self.library = library
@@ -51,6 +58,11 @@ final class EditorModel {
 
     var currentSlide: Slide {
         project.slides.first { $0.id == selectedSlideID } ?? project.slides[0]
+    }
+
+    /// `currentSlide` for the views around the canvas, see `settled`.
+    var settledSlide: Slide {
+        settled.slides.first { $0.id == selectedSlideID } ?? settled.slides[0]
     }
 
     var currentIndex: Int { project.index(of: selectedSlideID) ?? 0 }
@@ -73,7 +85,27 @@ final class EditorModel {
         let merges = key != nil && lastEdit?.key == key && now.timeIntervalSince(lastEdit!.time) < 1
         if !merges { registerUndo(restoring: before) }
         lastEdit = key.map { ($0, now) }
+        settle()
         scheduleSave()
+    }
+
+    /// Runs one step of a drag on the slide. The canvas follows right away, everything around it once the drag pauses.
+    func drag(_ step: () -> Void) {
+        dragging = true
+        defer { dragging = false }
+        step()
+    }
+
+    /// Brings `settled` up to date: now, or shortly after the last step of a drag.
+    private func settle() {
+        settleTask?.cancel()
+        settleTask = nil
+        guard dragging else { return settled = project }
+        settleTask = Task {
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            settled = project
+        }
     }
 
     func editSlide(_ id: Slide.ID? = nil, _ key: String? = nil, _ change: (inout Slide) -> Void) {
@@ -86,6 +118,7 @@ final class EditorModel {
                 // Registering while undoing fills the redo stack.
                 model.registerUndo(restoring: model.project)
                 model.project = snapshot
+                model.settle()
                 model.lastEdit = nil
                 if model.project.index(of: model.selectedSlideID) == nil {
                     model.selectedSlideID = model.project.slides[0].id
@@ -221,12 +254,12 @@ final class EditorModel {
     /// Moves the selected item by whole pixels. Returns false when nothing is selected.
     func nudgeSelection(dx: Double, dy: Double) -> Bool {
         if let box = selectedText {
-            updateText(box.id, "nudge") { $0.x += dx; $0.y += dy }
+            drag { updateText(box.id, "nudge") { $0.x += dx; $0.y += dy } }
         } else if let photo = selectedPhoto {
-            updatePhoto(photo.id, "nudge") { $0.x += dx; $0.y += dy }
+            drag { updatePhoto(photo.id, "nudge") { $0.x += dx; $0.y += dy } }
         } else if let gradient = selectedGradient {
             let canvas = SlideLayout(slide: currentSlide, format: project.format).canvas
-            updateGradient(gradient.id, "nudge") { $0.move(dx: dx, dy: dy, in: canvas) }
+            drag { updateGradient(gradient.id, "nudge") { $0.move(dx: dx, dy: dy, in: canvas) } }
         } else {
             return false
         }
@@ -241,6 +274,10 @@ final class EditorModel {
     func startPlacingText() {
         selectFreeItem(nil)
         placingText = true
+    }
+
+    func toggleTextTool() {
+        if placingText { placingText = false } else { startPlacingText() }
     }
 
     /// Places a text box with its top-left at `point` (1x canvas pixels) and starts editing it.
@@ -515,7 +552,7 @@ final class EditorModel {
 
     func pixelSize(_ size: ExportSize) -> String {
         let scale = Double(size.rawValue)
-        let pixels = "\(String(Int(project.format.width * scale))) × \(String(Int(project.format.height * scale))) px"
+        let pixels = "\(String(Int(settled.format.width * scale))) × \(String(Int(settled.format.height * scale))) px"
         return size.minScale == nil ? pixels : "up to \(pixels)"
     }
 

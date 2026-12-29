@@ -144,7 +144,7 @@ struct SlidesTools {
         "y": number("Center in 1x pixels from the slide's top."),
         "width": number("Width of the photo in 1x pixels, without the frame. The height follows from the photo's aspect ratio."),
         "angle": number("Rotation in degrees, clockwise, -180...180."),
-        "frame": string("Photo frame color as hex, e.g. #FFFFFF, or \"none\". New photos get a white frame."),
+        "frame": string("Photo frame color as hex, e.g. #FFFFFF, or \"none\". New photos have no frame."),
         "frame_width": number("Photo frame width in 1x pixels, 1...\(Int(PhotoFrame.maxWidth))."),
     ]
     private static let textProperties: [String: [String: Any]] = [

@@ -18,7 +18,7 @@ public struct FreePhoto: Codable, Equatable, Sendable, Identifiable {
     public var aspect: Double
     /// Rotation in degrees, clockwise, around the center.
     public var angle = 0.0
-    public var frame: PhotoFrame? = PhotoFrame()
+    public var frame: PhotoFrame?
     /// Path of the file it was imported from; nil in projects from before it.
     public var origin: String?
 

@@ -85,7 +85,7 @@ struct SlidesApp: App {
                         .disabled(app.editor?.selectedFreeItemID == nil)
                     Divider()
                     Button("Delete Slide") { app.editor.map { $0.removeSlide($0.selectedSlideID) } }
-                        .disabled((app.editor?.project.slides.count ?? 0) < 2)
+                        .disabled((app.editor?.settled.slides.count ?? 0) < 2)
                 }
                 .disabled(app.editor == nil)
             }

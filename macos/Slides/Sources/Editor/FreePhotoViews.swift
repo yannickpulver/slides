@@ -21,14 +21,14 @@ extension FreeItemsOverlay {
                         ))
                         let x = (topLeft.x + outer.width / 2).rounded()
                         let y = (topLeft.y + outer.height / 2).rounded()
-                        editor.updatePhoto(photo.id, in: slide.id, "move") { $0.x = x; $0.y = y }
+                        editor.drag { editor.updatePhoto(photo.id, in: slide.id, "move") { $0.x = x; $0.y = y } }
                     }
                     .onEnded { _ in end() }
             )
             .modifier(RotateGestures(enabled: true, onChange: { degrees in
                 let start = begin(photo)
                 let angle = Self.normalized(start.angle + degrees)
-                editor.updatePhoto(photo.id, in: slide.id, "angle") { $0.angle = angle }
+                editor.drag { editor.updatePhoto(photo.id, in: slide.id, "angle") { $0.angle = angle } }
             }, onEnd: end))
             .contextMenu { ArrangeMenu(editor: editor, slide: slide, id: photo.id) }
         if selected {
@@ -52,7 +52,7 @@ extension FreeItemsOverlay {
         let factor = hypot(location.x - center.x, location.y - center.y) / before
         let frame = start.frame?.width ?? 0
         let width = max(((start.width + 2 * frame) * factor - 2 * frame).rounded(), FreePhoto.minWidth)
-        editor.updatePhoto(photo.id, in: slide.id, "resize") { $0.width = width }
+        editor.drag { editor.updatePhoto(photo.id, in: slide.id, "resize") { $0.width = width } }
     }
 
     /// Selects the photo and remembers how it was when the gesture started.

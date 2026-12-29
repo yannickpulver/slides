@@ -10,9 +10,10 @@ struct SlotView: View {
     let editor: EditorModel?
     let mediaURL: (String) -> URL
     @Binding var move: SlotMove?
+    /// Files are dragged over this slot, see `CanvasDrop`.
+    var dropTargeted = false
 
     @State private var hovering = false
-    @State private var dropTargeted = false
     @State private var gestureStart: Crop?
     @State private var rotating = false
     @State private var panning = false
@@ -48,7 +49,6 @@ struct SlotView: View {
         .frame(width: slotRect.width, height: slotRect.height, alignment: .topLeading)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .modifier(FileDrop(editor: editor, slot: index, slideID: slide.id, targeted: $dropTargeted))
         .shadow(color: .black.opacity(moving ? 0.45 : 0), radius: 12, y: 4)
         .offset(moving ? move?.offset ?? .zero : shift)
         .offset(x: slotRect.minX, y: slotRect.minY)
@@ -135,7 +135,7 @@ struct SlotView: View {
                     if abs(crop.x * visibleRect.width * factor) < 5 { crop.x = 0 }
                     if abs(crop.y * visibleRect.height * factor) < 5 { crop.y = 0 }
                 }
-                editor?.setCrop(crop, slot: index, in: slide.id)
+                editor?.drag { editor?.setCrop(crop, slot: index, in: slide.id) }
             },
             onEnd: { gestureStart = nil }
         ))
@@ -178,7 +178,7 @@ struct SlotView: View {
                     var crop = start
                     // On the crop box, dragging outward makes the box bigger: zooms out.
                     crop.zoom = slotBox == nil ? start.zoom * factor : start.zoom / factor
-                    editor?.setCrop(SlideLayout.clampedCrop(crop, in: visible, mediaSize: size), slot: index, in: slide.id)
+                    editor?.drag { editor?.setCrop(SlideLayout.clampedCrop(crop, in: visible, mediaSize: size), slot: index, in: slide.id) }
                 } onEnd: {
                     gestureStart = nil
                 }
@@ -218,7 +218,7 @@ struct SlotView: View {
         var crop = start
         crop.angle = min(max((angle(start.angle) * 10).rounded() / 10, -Crop.maxAngle), Crop.maxAngle)
         if slide.style.fit == .fill { crop = SlideLayout.clampedCrop(crop, in: visible, mediaSize: size) }
-        editor?.setCrop(crop, slot: index, in: slide.id)
+        editor?.drag { editor?.setCrop(crop, slot: index, in: slide.id) }
     }
 
     /// Follows the move handle; `value` is in the slide's coordinate space.
@@ -264,25 +264,6 @@ struct SlotView: View {
         guard let editor else { return }
         let urls = FilePanel.pickMedia()
         if !urls.isEmpty { editor.drop(urls, slot: index, in: slide.id) }
-    }
-}
-
-/// Accepts files from Finder into a slot.
-private struct FileDrop: ViewModifier {
-    let editor: EditorModel?
-    let slot: Int
-    let slideID: Slide.ID
-    @Binding var targeted: Bool
-
-    func body(content: Content) -> some View {
-        if let editor {
-            content.dropDestination(for: URL.self) { urls, _ in
-                editor.drop(urls, slot: slot, in: slideID)
-                return true
-            } isTargeted: { targeted = $0 }
-        } else {
-            content
-        }
     }
 }
 
