@@ -66,7 +66,11 @@ struct SlotView: View {
     @ViewBuilder
     private func filled(_ media: Media) -> some View {
         let url = mediaURL(media.file)
-        let image = MediaCache.shared.image(for: url, pixels: shownPixels(media, url: url))
+        // While a trim handle is dragged, the frame under it.
+        let scrubbed = editor?.scrubbedFrame(slot: index, in: slide.id)
+        let image = scrubbed ?? (media.kind == .video
+            ? MediaCache.shared.image(for: media, at: url)
+            : MediaCache.shared.image(for: url, pixels: shownPixels(media, url: url)))
         let size = image.map { CGSize(width: $0.width, height: $0.height) }
         // Visible area in slot-local points.
         let visibleRect = visible.scaled(scale).offsetBy(dx: -slotRect.minX, dy: -slotRect.minY)
@@ -105,8 +109,9 @@ struct SlotView: View {
                     .interpolation(.high)
                     .placed(at: mediaRect, angle: media.crop.angle)
                 if media.kind == .video, interactive {
-                    VideoLayer(url: url, playing: playing)
+                    VideoLayer(url: url, trim: media.trim, playing: playing && scrubbed == nil)
                         .placed(at: mediaRect, angle: media.crop.angle)
+                        .opacity(scrubbed == nil ? 1 : 0)
                         .allowsHitTesting(false)
                 }
             }
@@ -143,7 +148,9 @@ struct SlotView: View {
             onEnd: endRotation
         ))
         .onTapGesture {
-            if media.kind == .video { playing.toggle() }
+            guard media.kind == .video else { return }
+            playing.toggle()
+            if interactive { editor?.trimSlot = index }
         }
         .offset(x: visibleRect.minX, y: visibleRect.minY)
 

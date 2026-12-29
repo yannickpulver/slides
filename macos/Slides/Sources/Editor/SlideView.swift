@@ -95,7 +95,7 @@ struct SlideView: View {
     private var mediaSizes: [Int: CGSize] {
         var sizes: [Int: CGSize] = [:]
         for (index, media) in slide.slots.enumerated() {
-            if let media, let image = MediaCache.shared.image(for: mediaURL(media.file)) {
+            if let media, let image = MediaCache.shared.image(for: media, at: mediaURL(media.file)) {
                 sizes[index] = CGSize(width: image.width, height: image.height)
             }
         }

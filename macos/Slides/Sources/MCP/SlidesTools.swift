@@ -83,7 +83,13 @@ struct SlidesTools {
             "zoom": number("1 = photo just covers the slot, up to \(Int(Crop.maxZoom))."),
             "angle": number("Rotation in degrees, clockwise, -\(Int(Crop.maxAngle))...\(Int(Crop.maxAngle)). Decimals allowed, e.g. 1.5 to straighten a horizon. In fill the photo grows so it still covers the slot."),
         ], required: ["slot"]),
-        tool("render_slide", "Renders a slide as PNG at 1x (768 × 1024 for 3:4), one image per panorama frame. Videos show their first frame.", [
+        tool("trim_video", "Trims a slot's video to the part between start and end; only that plays and exports. The file stays whole, so it can be undone or changed later. Missing values stay as they are. 0 and a large end give the whole video back.", [
+            "slide": slideArg,
+            "slot": slotArg,
+            "start": number("Start in seconds of the file."),
+            "end": number("End in seconds of the file. At least \(Trim.minLength) s after start."),
+        ], required: ["slot"]),
+        tool("render_slide", "Renders a slide as PNG at 1x (768 × 1024 for 3:4), one image per panorama frame. Videos show the first frame of their trimmed part.", [
             "slide": slideArg,
         ], readOnly: true),
         tool("export", "Exports all slides into a folder: PNG per frame, MP4 for slides with video. Returns the files.", [
@@ -304,6 +310,25 @@ struct SlidesTools {
             if let angle = args.double("angle") { crop.angle = min(max(angle, -Crop.maxAngle), Crop.maxAngle) }
             editor.setCrop(crop, slot: slot, in: id)
             return try projectState()
+
+        case "trim_video":
+            let editor = try editor()
+            let id = try slideID(args, in: editor)
+            let slot = try slotIndex(args.int("slot"), in: editor.slide(id))
+            guard let media = editor.slide(id).slots[slot], media.kind == .video else { throw ToolError("Slot \(slot + 1) has no video.") }
+            guard let duration = await MediaLoader.duration(at: editor.mediaURL(media.file)) else { throw ToolError("The video can't be read.") }
+            // The slide can change while the file is read.
+            guard editor.project.index(of: id) != nil, editor.slide(id).slots.indices.contains(slot), editor.slide(id).slots[slot]?.file == media.file else {
+                throw ToolError("The slide changed in the meantime.")
+            }
+            editor.setTrim(
+                start: args.double("start") ?? media.startTime,
+                end: args.double("end") ?? media.trim?.end ?? duration,
+                duration: duration, slot: slot, in: id
+            )
+            var state = try projectState()
+            state.insert(["type": "text", "text": "The file is \(String(format: "%.2f", duration)) s long."], at: 0)
+            return state
 
         case "render_slide":
             let editor = try editor()
@@ -648,6 +673,7 @@ struct SlidesTools {
                             "file": media.file,
                             "kind": media.kind.rawValue,
                             "crop": ["x": media.crop.x, "y": media.crop.y, "zoom": media.crop.zoom, "angle": media.crop.angle],
+                            "trim": media.trim.map { ["start": $0.start, "end": $0.end] } ?? NSNull(),
                         ] as [String: Any]
                     },
                     "style": [

@@ -27,6 +27,10 @@ _Avoid_: Cell, box
 A photo or video that fills a slot. It always covers the slot and can be panned, zoomed and rotated inside it.
 _Avoid_: Grid image
 
+**Trim**:
+The part of a video, from start to end, that plays and exports. The file in the project stays whole.
+_Avoid_: Cut (that's a panorama's), clip, crop
+
 **Free photo**:
 A still image placed anywhere on a slide's canvas, like free text. Always shown whole, keeps its aspect ratio, and can be moved, resized, rotated and given a photo frame. Shares one back-to-front order with free text, above the slot photos.
 _Avoid_: Sticker, floating image, layer

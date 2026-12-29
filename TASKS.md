@@ -128,3 +128,10 @@ No migration of old projects.
 - [x] `instagram-schedule` skill tells Slides after scheduling, rescheduling and deleting (`scripts/slides`)
 - [ ] Checked with a real scheduled post
 - [ ] Set Post Date… clicked through by hand
+
+## Trim videos
+- [x] Model: `Media.trim` (start, end in seconds), older projects still open
+- [x] Export, poster, cover and thumbnails follow the trim; the same video can be trimmed two ways on one slide
+- [x] Trim bar below the slide: frame strip, two handles, start and end fields, Reset Trim
+- [x] MCP: trim_video
+- [ ] Dragging the handles and playing the trimmed loop checked by hand

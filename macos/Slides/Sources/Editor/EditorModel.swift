@@ -31,6 +31,11 @@ final class EditorModel {
     /// Selected free photo; free text and a free photo are never selected at once.
     private(set) var selectedPhotoID: FreePhoto.ID?
 
+    /// Slot of the video the trim bar shows; without a video there, it's the slide's first one.
+    var trimSlot: Int?
+    /// Frame of a video under the trim handle being dragged, shown in its slot.
+    private var scrub: (slide: Slide.ID, slot: Int, frame: CGImage)?
+
     @ObservationIgnored weak var undoManager: UndoManager?
     @ObservationIgnored private var lastEdit: (key: String, time: Date)?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -138,6 +143,21 @@ final class EditorModel {
         let angle = min(max(angle, -Crop.maxAngle), Crop.maxAngle)
         editSlide(slideID, "angle-\(slideID ?? selectedSlideID)-\(slot)") { $0.slots[slot]?.crop.angle = angle }
     }
+
+    // MARK: - Trim
+
+    /// Trims a slot's video to `start`...`end` seconds, kept inside its `duration`.
+    func setTrim(start: Double, end: Double, duration: Double, slot: Int, in slideID: Slide.ID? = nil) {
+        editSlide(slideID) { $0.slots[slot]?.trim = Trim(start: start, end: end, duration: duration) }
+    }
+
+    func scrubbedFrame(slot: Int, in slideID: Slide.ID) -> CGImage? {
+        guard let scrub, scrub.slide == slideID, scrub.slot == slot else { return nil }
+        return scrub.frame
+    }
+
+    func showScrubbed(_ frame: CGImage, slot: Int, in slideID: Slide.ID) { scrub = (slideID, slot, frame) }
+    func endScrubbing() { scrub = nil }
 
     // MARK: - Slides
 

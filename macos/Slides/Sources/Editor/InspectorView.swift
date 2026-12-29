@@ -133,6 +133,9 @@ struct NumberField: View {
     let onCommit: (Double?) -> Void
 
     @State private var text = ""
+    /// Text of the last value shown. Only text that differs was typed; the rest must not be written
+    /// back when the value changed from elsewhere (a slider, undo) while the field had the focus.
+    @State private var shown = ""
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -151,15 +154,22 @@ struct NumberField: View {
             }
         }
         .help(help)
-        .onAppear { text = format(value) }
-        .onChange(of: value) { _, value in if !focused { text = format(value) } }
+        .onAppear { show(value) }
+        .onChange(of: value) { _, value in if !focused || text == shown { show(value) } }
+    }
+
+    private func show(_ value: Double?) {
+        text = format(value)
+        shown = text
     }
 
     private func commit() {
+        guard text != shown else { return }
         let trimmed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
         let number = Double(trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "%px ")))
         if trimmed.isEmpty || number != nil, number != value { onCommit(number) }
-        text = format(number ?? value)
+        // The new value, maybe clamped, comes back through `onChange`.
+        show(value)
     }
 
     private func format(_ value: Double?) -> String {

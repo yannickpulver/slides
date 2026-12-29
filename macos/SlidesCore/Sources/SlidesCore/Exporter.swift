@@ -122,8 +122,13 @@ public struct Exporter: Sendable {
     private func loadImages(for layout: SlideLayout, scale: Double) async -> [String: CGImage] {
         // Long side each file is drawn at, .max = full size. A file in two slots takes the larger.
         var sizes: [String: Int] = [:]
+        var videos: [String: Media] = [:]
         for (index, media) in layout.slide.slots.enumerated() {
             guard let media, index < layout.slots.count else { continue }
+            if media.kind == .video {
+                videos[media.imageKey] = media
+                continue
+            }
             let size = MediaLoader.imageSize(at: mediaURL(media.file)).flatMap { mediaSize in
                 drawnLongSide(layout.mediaRect(slot: index, mediaSize: mediaSize, crop: media.crop), mediaSize: mediaSize, scale: scale)
             }
@@ -136,11 +141,14 @@ public struct Exporter: Sendable {
             sizes[photo.file] = max(sizes[photo.file] ?? 0, size ?? .max)
         }
         var images: [String: CGImage] = [:]
+        for (key, media) in videos {
+            images[key] = await MediaLoader.videoPoster(at: mediaURL(media.file), time: media.startTime)
+        }
         for (file, size) in sizes {
             let url = mediaURL(file)
-            guard let image = await MediaLoader.preview(at: url, maxPixelSize: size == .max ? nil : size) else { continue }
+            guard let image = MediaLoader.image(at: url, maxPixelSize: size == .max ? nil : size) else { continue }
             // Shrunk photos get output sharpening; video posters stay as they are, like the video itself.
-            if size != .max, MediaLoader.kind(of: url) == .image, let full = MediaLoader.imageSize(at: url) {
+            if size != .max, let full = MediaLoader.imageSize(at: url) {
                 images[file] = sharpening.apply(to: image, fullLongSide: max(full.width, full.height))
             } else {
                 images[file] = image
