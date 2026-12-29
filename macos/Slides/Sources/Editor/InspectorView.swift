@@ -6,20 +6,20 @@ import SwiftUI
 struct InspectorView: View {
     let editor: EditorModel
 
-    private var slide: Slide { editor.currentSlide }
+    private var slide: Slide { editor.settledSlide }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 22) {
                 // First, so the list stays put when a layer's own card shows up.
                 LayersCard(editor: editor, slide: slide)
-                if let box = editor.selectedText {
+                if let box = slide.texts.first(where: { $0.id == editor.selectedFreeItemID }) {
                     TextCard(editor: editor, box: box)
                 }
-                if let photo = editor.selectedPhoto {
+                if let photo = slide.freePhotos.first(where: { $0.id == editor.selectedFreeItemID }) {
                     FreePhotoCard(editor: editor, photo: photo)
                 }
-                if let gradient = editor.selectedGradient {
+                if let gradient = slide.gradients.first(where: { $0.id == editor.selectedFreeItemID }) {
                     GradientCard(editor: editor, gradient: gradient)
                 }
                 FormatCard(editor: editor)
@@ -37,6 +37,7 @@ struct InspectorView: View {
             // switch and grows to the sliders' preferred width.
             .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity)
         }
+        .environment(editor)
     }
 }
 
@@ -91,12 +92,13 @@ private struct TextCard: View {
                 }
             }
             Row(label: "Opacity") {
-                Slider(value: Binding(get: { box.opacity }, set: { value in style("opacity") { $0.opacity = value.rounded() } }), in: 0...100)
-                    .controlSize(.small)
-                NumberField(value: box.opacity, placeholder: "100", suffix: "%", help: "Opacity in %") { value in
-                    style { $0.opacity = min(max(value ?? 100, 0), 100) }
+                LiveSlider(value: box.opacity, range: 0...100) { value in
+                    style("opacity") { $0.opacity = value }
+                } field: { shown in
+                    NumberField(value: shown, placeholder: "100", suffix: "%", help: "Opacity in %") { value in
+                        style { $0.opacity = min(max(value ?? 100, 0), 100) }
+                    }
                 }
-                .frame(width: 64)
             }
             Row(label: "Align") {
                 Segmented(
@@ -339,7 +341,7 @@ private struct FormatCard: View {
 
     var body: some View {
         Card(title: "Format", icon: "aspect-ratio") {
-            Segmented(segments: Format.allCases.map { .init(value: $0, title: $0.label) }, selection: editor.project.format, fill: true) { editor.setFormat($0) }
+            Segmented(segments: Format.allCases.map { .init(value: $0, title: $0.label) }, selection: editor.settled.format, fill: true) { editor.setFormat($0) }
             Text("Applies to all slides")
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -397,12 +399,12 @@ private struct CaptionCard: View {
                 .foregroundStyle(caption.count > Project.maxCaption ? .red : .secondary)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .onAppear { caption = editor.project.caption ?? "" }
+        .onAppear { caption = editor.settled.caption ?? "" }
         .onChange(of: caption) { _, text in
             if text != (editor.project.caption ?? "") { editor.setCaption(text) }
         }
         // Undo, MCP or another project change it from outside.
-        .onChange(of: editor.project.caption) { _, text in
+        .onChange(of: editor.settled.caption) { _, text in
             if (text ?? "") != caption { caption = text ?? "" }
         }
     }
@@ -415,7 +417,7 @@ private struct LayoutCard: View {
     let slide: Slide
 
     var body: some View {
-        Card(title: "Slide \(editor.currentIndex + 1)", icon: "layout-rows") {
+        Card(title: "Slide \((editor.settled.index(of: slide.id) ?? 0) + 1)", icon: "layout-rows") {
             // Short and allowed to truncate: a longer text here would widen the inspector.
             Text(slide.isPanorama ? "\(slide.span) parts" : "\(slide.mediaCount) of \(slide.slotCount)")
                 .foregroundStyle(.secondary)
@@ -656,7 +658,7 @@ private struct FileInfoCard: View {
 private extension EditorModel {
     /// What the selected free photo's file says and where it came from, or the same for each slot photo.
     func photoInfos(of slide: Slide) -> [(info: CameraInfo, origin: String?)] {
-        let photos = selectedPhoto.map { [(file: $0.file, origin: $0.origin)] }
+        let photos = slide.freePhotos.first { $0.id == selectedFreeItemID }.map { [(file: $0.file, origin: $0.origin)] }
             ?? slide.slots.compactMap(\.self).filter { $0.kind == .image }.map { (file: $0.file, origin: $0.origin) }
         return photos.map { (info: MediaCache.shared.camera(for: mediaURL($0.file)), origin: $0.origin) }
     }
@@ -755,12 +757,11 @@ private struct AngleSlider: View {
 
     var body: some View {
         Row(label: label) {
-            Slider(value: Binding(get: { value }, set: { onChange(($0 * 10).rounded() / 10) }), in: -limit...limit)
-                .controlSize(.small)
-            NumberField(value: value, placeholder: "0", suffix: "°", help: "Rotation in degrees, clockwise, ±\(Int(limit))") { value in
-                onChange(value ?? 0)
+            LiveSlider(value: value, range: -limit...limit, stepsPerUnit: 10, onChange: onChange) { shown in
+                NumberField(value: shown, placeholder: "0", suffix: "°", help: "Rotation in degrees, clockwise, ±\(Int(limit))") { value in
+                    onChange(value ?? 0)
+                }
             }
-            .frame(width: 64)
         }
         .contextMenu {
             Button("Reset Rotation") { onChange(0) }.disabled(value == 0)
@@ -781,7 +782,7 @@ private struct FreePhotoCard: View {
 
     var body: some View {
         let frame = photo.frame
-        Card(title: "Free Photo", icon: "library-photo") {
+        Card(title: "Photo Layer", icon: "library-photo") {
             Button { editor.removeFreeItem(photo.id) } label: { TablerIcon("trash", size: 15) }
                 .buttonStyle(.borderless)
                 .help("Delete photo (⌫)")
@@ -822,7 +823,7 @@ private struct GradientCard: View {
     }
 
     var body: some View {
-        Card(title: "Gradient", icon: "blur") {
+        Card(title: "Gradient", icon: "gradient") {
             Button { editor.removeFreeItem(gradient.id) } label: { TablerIcon("trash", size: 15) }
                 .buttonStyle(.borderless)
                 .help("Delete gradient (⌫)")
@@ -860,12 +861,13 @@ private struct GradientCard: View {
             }
         }
         Row(label: "Opacity") {
-            Slider(value: Binding(get: { stop.opacity }, set: { value in update("\(key)-opacity") { $0[keyPath: path].opacity = value.rounded() } }), in: 0...100)
-                .controlSize(.small)
-            NumberField(value: stop.opacity, placeholder: "0", suffix: "%", help: "Opacity in %") { value in
-                update { $0[keyPath: path].opacity = value ?? 0 }
+            LiveSlider(value: stop.opacity, range: 0...100) { value in
+                update("\(key)-opacity") { $0[keyPath: path].opacity = value }
+            } field: { shown in
+                NumberField(value: shown, placeholder: "0", suffix: "%", help: "Opacity in %") { value in
+                    update { $0[keyPath: path].opacity = value ?? 0 }
+                }
             }
-            .frame(width: 64)
         }
     }
 }
@@ -921,7 +923,7 @@ private struct ExportCard: View {
                 .help("Sharpens photos that are exported smaller than their original")
             }
             Button { editor.exportWithPanel() } label: {
-                Text("Export \(editor.project.frameCount) \(editor.project.frameCount == 1 ? "Slide" : "Slides")…")
+                Text("Export \(editor.settled.frameCount) \(editor.settled.frameCount == 1 ? "Slide" : "Slides")…")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)

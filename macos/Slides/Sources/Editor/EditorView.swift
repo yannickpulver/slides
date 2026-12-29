@@ -20,7 +20,7 @@ struct EditorView: View {
                 .inspectorColumnWidth(min: 280, ideal: 300, max: 400)
         }
         // The window keeps its title (Window menu, Mission Control); the toolbar shows ProjectTitle instead.
-        .navigationTitle(editor.project.name)
+        .navigationTitle(editor.settled.name)
         .toolbar(removing: .title)
         .toolbar {
             ToolbarItem(placement: .navigation) {
@@ -35,11 +35,6 @@ struct EditorView: View {
             .sharedBackgroundVisibility(.hidden)
             ToolbarSpacer(.flexible)
             ToolbarItemGroup(placement: .primaryAction) {
-                Button(action: toggleTextTool) {
-                    Label { Text("Text") } icon: { TablerIcon("typography", size: 18) }
-                        .foregroundStyle(editor.placingText ? Color.accentColor : .primary)
-                }
-                .help("Add text (T): click on the slide, or drag for a fixed width")
                 Button { editor.exportWithPanel() } label: {
                     Label { Text("Export") } icon: { TablerIcon("download", size: 18) }
                 }
@@ -71,7 +66,7 @@ struct EditorView: View {
         }
         .sheet(isPresented: Binding(get: { editor.exportProgress != nil }, set: { _ in })) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Exporting \(editor.project.frameCount) slides…").font(.headline)
+                Text("Exporting \(editor.settled.frameCount) slides…").font(.headline)
                 ProgressView(value: editor.exportProgress ?? 0)
                     .frame(width: 280)
             }
@@ -158,7 +153,7 @@ struct EditorView: View {
     private func otherKey(_ press: KeyPress) -> KeyPress.Result {
         guard !typing else { return .ignored }
         if press.characters == "t", press.modifiers.isEmpty {
-            toggleTextTool()
+            editor.toggleTextTool()
             return .handled
         }
         // ⌫ arrives as U+007F on macOS, forward delete as `.deleteForward`.
@@ -175,10 +170,6 @@ struct EditorView: View {
     /// SwiftUI asks these handlers before the field gets the key.
     private var typing: Bool {
         NSApp.keyWindow?.firstResponder is NSTextView
-    }
-
-    private func toggleTextTool() {
-        if editor.placingText { editor.placingText = false } else { editor.startPlacingText() }
     }
 
     /// ⌫ deletes the selected slide; the last remaining slide stays.
@@ -209,13 +200,13 @@ private struct ProjectTitle: View {
                     .onExitCommand { self.draft = nil }
                     .onChange(of: focused) { _, focused in if !focused { commit() } }
             } else {
-                Text(editor.project.name)
+                Text(editor.settled.name)
                     .font(.system(size: 13, weight: .bold))
                     .contentShape(Rectangle())
                     .onTapGesture { draft = editor.project.name }
                     .help("Click to rename")
             }
-            Text("\(editor.project.frameCount) \(editor.project.frameCount == 1 ? "slide" : "slides")")
+            Text("\(editor.settled.frameCount) \(editor.settled.frameCount == 1 ? "slide" : "slides")")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
         }

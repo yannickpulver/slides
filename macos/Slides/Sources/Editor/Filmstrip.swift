@@ -12,7 +12,7 @@ struct Filmstrip: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 10) {
-                    ForEach(Array(editor.project.slides.enumerated()), id: \.element.id) { index, slide in
+                    ForEach(Array(editor.settled.slides.enumerated()), id: \.element.id) { index, slide in
                         FilmstripItem(editor: editor, slide: slide, index: index)
                             .id(slide.id)
                     }
@@ -59,9 +59,9 @@ private struct FilmstripItem: View {
     @State private var filesTargeted = false
 
     var body: some View {
-        let format = editor.project.format
+        let format = editor.settled.format
         let selected = slide.id == editor.selectedSlideID
-        let frameNumber = editor.project.slides.frameNumber(of: slide.id)
+        let frameNumber = editor.settled.slides.frameNumber(of: slide.id)
         let size = CGSize(width: Filmstrip.height * format.width / format.height * Double(slide.span), height: Filmstrip.height)
         VStack(spacing: 4) {
             SlideView(slide: slide, format: format, frameNumber: frameNumber, editor: nil, mediaURL: editor.mediaURL)
@@ -92,7 +92,7 @@ private struct FilmstripItem: View {
             Button("Copy") { editor.copySlide(slide.id) }
             Divider()
             Button("Delete Slide", role: .destructive) { editor.removeSlide(slide.id) }
-                .disabled(editor.project.slides.count < 2)
+                .disabled(editor.settled.slides.count < 2)
         }
         .draggable(slide.id.uuidString) {
             SlideView(slide: slide, format: format, frameNumber: frameNumber, editor: nil, mediaURL: editor.mediaURL)

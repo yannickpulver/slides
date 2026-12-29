@@ -14,15 +14,15 @@ Slides updates itself through Sparkle. It needs macOS 26 or later.
 
 ## Features
 
-- Drop photos and videos onto a slide, or click a slot to pick files
+- Drop photos and videos onto a slide, or click a slot to pick files. While you drag photos, a zone at the bottom of the slide adds them as photo layers instead
 - Photos in a grid of 1 to 6 rows and 1 to 5 columns per slide, or a panorama across 2 to 6 slides
 - Pan and zoom each photo; it always covers its slot
 - Trim videos: drag the ends of the strip below the slide or type start and end in seconds; the file itself stays whole
 - Background color or blurred background image, gap and border
 - Film edges: thin film gate in white or black, roll film with edge print, instant film with a wide foot; set width, bottom and color
 - Free text like in Figma: press T and click (or drag for a wrapping width), move with snapping, double-click to edit, drag a corner to scale, just outside a corner to rotate (⇧ snaps to 15°), ⌥-drag or ⌘C / ⌘V to copy, set opacity; any installed font, recent ones on top
-- Free photos anywhere on a slide, shown whole: move, resize from the corners, rotate, add a photo frame; stack them with the text (⌥⌘[ / ⌥⌘])
-- Text, free photos and gradients are layers: drag them in the layer list to change what covers what
+- Photo layers anywhere on a slide, shown whole: move, resize from the corners, rotate, add a photo frame; stack them with the text (⌥⌘[ / ⌥⌘])
+- Text, photos and gradients are layers: drag them in the layer list to change what covers what
 - Gradients between photo and text, linear or radial: drag the two ends on the slide, pick color and opacity for each
 - Start screen as a grid of covers or as a filmstrip: one row per project with all its slides; click a slide to open the project there
 - Right-click any slide (canvas, filmstrip, start screen) to copy it as PNG

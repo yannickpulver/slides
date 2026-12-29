@@ -83,7 +83,7 @@ struct GradientHandles: View {
                 let before = dragStart ?? gradient
                 dragStart = before
                 guard value.translation != .zero else { return }
-                change(before, CGSize(width: value.translation.width / scale, height: value.translation.height / scale))
+                editor.drag { change(before, CGSize(width: value.translation.width / scale, height: value.translation.height / scale)) }
             }
             .onEnded { _ in dragStart = nil }
     }

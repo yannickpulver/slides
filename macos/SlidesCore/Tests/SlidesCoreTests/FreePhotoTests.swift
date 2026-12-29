@@ -60,9 +60,15 @@ struct FreePhotoTests {
         #expect(behind.render(part: 0)!.pixel(x: point.x, y: point.y) == (255, 0, 0))
     }
 
+    @Test func newPhotosHaveNoFrameAndSavedFramesStay() throws {
+        var photo = FreePhoto(file: "a", x: 100, y: 100, width: 100, aspect: 1)
+        #expect(photo.frame == nil)
+        photo.frame = PhotoFrame(width: 16, color: .white)
+        #expect(try JSONDecoder().decode(FreePhoto.self, from: JSONEncoder().encode(photo)) == photo)
+    }
+
     @Test func turnedPhotoContainsItsCornersOnly() {
         var photo = FreePhoto(file: "a", x: 100, y: 100, width: 100, aspect: 1)
-        photo.frame = nil
         photo.angle = 45
         #expect(photo.contains(CGPoint(x: 100, y: 165)))
         #expect(!photo.contains(CGPoint(x: 148, y: 148)))
