@@ -111,50 +111,48 @@ public struct PhotoFrame: Codable, Equatable, Sendable {
     }
 }
 
-/// Free text or a free photo. A slide keeps them in one back-to-front order, above the slot photos.
+/// Free text, a free photo or a gradient. A slide keeps them in one back-to-front order, above the slot photos.
 public enum FreeItem: Codable, Equatable, Sendable, Identifiable {
     case text(TextBox)
     case photo(FreePhoto)
+    case gradient(FreeGradient)
 
     public var id: UUID {
         switch self {
         case .text(let box): box.id
         case .photo(let photo): photo.id
+        case .gradient(let gradient): gradient.id
         }
     }
 
-    /// Where the item sits: the middle of the text box or the photo's center.
-    public var center: CGPoint {
-        switch self {
-        case .text(let box):
-            let rect = TextRenderer.rect(of: box)
-            return CGPoint(x: rect.midX, y: rect.midY)
-        case .photo(let photo):
-            return photo.center
-        }
-    }
-
-    public mutating func move(dx: Double, dy: Double) {
+    /// Moves an item whose middle left `canvas` back to its edge. A gradient gets both its ends back.
+    mutating func keep(in canvas: CGRect) {
         switch self {
         case .text(var box):
-            box.x += dx
-            box.y += dy
+            let rect = TextRenderer.rect(of: box)
+            box.x += clamp(rect.midX, canvas.minX, canvas.maxX) - rect.midX
+            box.y += clamp(rect.midY, canvas.minY, canvas.maxY) - rect.midY
             self = .text(box)
         case .photo(var photo):
-            photo.x += dx
-            photo.y += dy
+            photo.x = clamp(photo.x, canvas.minX, canvas.maxX)
+            photo.y = clamp(photo.y, canvas.minY, canvas.maxY)
             self = .photo(photo)
+        case .gradient(var gradient):
+            gradient.keep(in: canvas)
+            self = .gradient(gradient)
         }
     }
 
     enum CodingKeys: String, CodingKey {
-        case text, photo
+        case text, photo, gradient
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         if let box = try c.decodeIfPresent(TextBox.self, forKey: .text) {
             self = .text(box)
+        } else if let gradient = try c.decodeIfPresent(FreeGradient.self, forKey: .gradient) {
+            self = .gradient(gradient)
         } else {
             self = .photo(try c.decode(FreePhoto.self, forKey: .photo))
         }
@@ -165,6 +163,7 @@ public enum FreeItem: Codable, Equatable, Sendable, Identifiable {
         switch self {
         case .text(let box): try c.encode(box, forKey: .text)
         case .photo(let photo): try c.encode(photo, forKey: .photo)
+        case .gradient(let gradient): try c.encode(gradient, forKey: .gradient)
         }
     }
 }
@@ -192,12 +191,12 @@ extension Slide {
         freeItems[index] = .photo(photo)
     }
 
-    /// Removes free text or a free photo.
+    /// Removes free text, a free photo or a gradient.
     public mutating func removeFreeItem(_ id: UUID) {
         freeItems.removeAll { $0.id == id }
     }
 
-    /// Moves free text or a free photo `steps` places toward the front (positive) or the back (negative).
+    /// Moves a free item `steps` places toward the front (positive) or the back (negative).
     public mutating func arrangeFreeItem(_ id: UUID, by steps: Int) {
         guard let index = freeItems.firstIndex(where: { $0.id == id }) else { return }
         let target = min(max(index + steps, 0), freeItems.count - 1)
@@ -208,12 +207,7 @@ extension Slide {
     /// Moves free items whose middle left `canvas` back to its edge, so none gets lost
     /// when a panorama gets shorter or the format narrower.
     public mutating func keepFreeItems(in canvas: CGRect) {
-        for index in freeItems.indices {
-            let center = freeItems[index].center
-            let x = min(max(center.x, canvas.minX), canvas.maxX)
-            let y = min(max(center.y, canvas.minY), canvas.maxY)
-            if x != center.x || y != center.y { freeItems[index].move(dx: x - center.x, dy: y - center.y) }
-        }
+        for index in freeItems.indices { freeItems[index].keep(in: canvas) }
     }
 }
 

@@ -117,7 +117,7 @@ struct EditorView: View {
         .onChange(of: editor.selectedSlideID) { _, _ in keysFocused = true }
     }
 
-    /// Arrows nudge the selected text or free photo (10 px with ⇧), otherwise switch slides.
+    /// Arrows nudge the selected text, free photo or gradient (10 px with ⇧), otherwise switch slides.
     private func arrow(_ press: KeyPress) -> KeyPress.Result {
         guard !typing else { return .ignored }
         let step = press.modifiers.contains(.shift) ? 10.0 : 1.0
@@ -127,11 +127,8 @@ struct EditorView: View {
         case .upArrow: (0.0, -step)
         default: (0.0, step)
         }
-        if let id = editor.selectedTextID {
-            editor.updateText(id, "nudge") { $0.x += dx; $0.y += dy }
-        } else if let id = editor.selectedPhotoID {
-            editor.updatePhoto(id, "nudge") { $0.x += dx; $0.y += dy }
-        } else if press.key == .leftArrow || press.key == .upArrow {
+        if editor.nudgeSelection(dx: dx, dy: dy) { return .handled }
+        if press.key == .leftArrow || press.key == .upArrow {
             editor.selectPrevious()
         } else {
             editor.selectNext()
@@ -143,10 +140,8 @@ struct EditorView: View {
         guard !typing else { return .ignored }
         if editor.placingText {
             editor.placingText = false
-        } else if editor.selectedTextID != nil {
-            editor.selectText(nil)
-        } else if editor.selectedPhotoID != nil {
-            editor.selectPhoto(nil)
+        } else if editor.selectedFreeItemID != nil {
+            editor.selectFreeItem(nil)
         } else {
             onBack()
         }
@@ -154,12 +149,12 @@ struct EditorView: View {
     }
 
     private func enter() -> KeyPress.Result {
-        guard !typing, let id = editor.selectedTextID else { return .ignored }
+        guard !typing, let id = editor.selectedText?.id else { return .ignored }
         editor.editText(id)
         return .handled
     }
 
-    /// T toggles the text tool; ⌫ deletes the selected text or free photo, or else the slide.
+    /// T toggles the text tool; ⌫ deletes the selected text, free photo or gradient, or else the slide.
     private func otherKey(_ press: KeyPress) -> KeyPress.Result {
         guard !typing else { return .ignored }
         if press.characters == "t", press.modifiers.isEmpty {
@@ -168,10 +163,8 @@ struct EditorView: View {
         }
         // ⌫ arrives as U+007F on macOS, forward delete as `.deleteForward`.
         guard press.key == .delete || press.key == .deleteForward || press.characters == "\u{7F}" else { return .ignored }
-        if let id = editor.selectedTextID {
-            editor.removeText(id)
-        } else if let id = editor.selectedPhotoID {
-            editor.removePhoto(id)
+        if let id = editor.selectedFreeItemID {
+            editor.removeFreeItem(id)
         } else {
             deleteSelectedSlide()
         }
@@ -185,8 +178,7 @@ struct EditorView: View {
     }
 
     private func toggleTextTool() {
-        editor.selectText(nil)
-        editor.placingText.toggle()
+        if editor.placingText { editor.placingText = false } else { editor.startPlacingText() }
     }
 
     /// ⌫ deletes the selected slide; the last remaining slide stays.

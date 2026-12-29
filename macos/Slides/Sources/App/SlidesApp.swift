@@ -43,7 +43,7 @@ struct SlidesApp: App {
                 Button("Cut") {
                     pasteboard(#selector(NSText.cut(_:))) { editor in
                         editor.copySelectedText()
-                        editor.selectedTextID.map { editor.removeText($0) }
+                        editor.selectedText.map { editor.removeFreeItem($0.id) }
                     }
                 }
                 .keyboardShortcut("x")

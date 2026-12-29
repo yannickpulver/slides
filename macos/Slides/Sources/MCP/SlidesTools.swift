@@ -15,7 +15,8 @@ struct SlidesTools {
     numbered from 1. Text boxes sit on top, positioned in 1x pixels from the slide's top-left \
     (frameSize in get_project; a panorama's canvas is span × frame width wide, so text can cross the cuts). \
     Free photos sit on top too, placed anywhere like text, always shown whole, with an optional photo frame. \
-    Free text and free photos share one back-to-front order (order in get_project); arrange moves an item in it. \
+    Gradients blend from one color to another (or to nothing) over the whole canvas, usually between photos and text to keep text readable. \
+    Free text, free photos and gradients share one back-to-front order (order in get_project); arrange moves an item in it. \
     Most tools need an open project: call open_project or create_project first. \
     Use render_slide to see the result. \
     schedule_project notes when Instagram publishes a project; it doesn't post anything itself.
@@ -102,6 +103,11 @@ struct SlidesTools {
             "slide": slideArg, "photo": photoArg, "arrange": arrangeArg,
         ]) { a, _ in a }, required: ["photo"]),
         tool("remove_free_photo", "Removes a free photo.", ["slide": slideArg, "photo": photoArg], required: ["photo"]),
+        tool("add_gradient", "Adds a gradient over the photos, right behind the text. It covers the whole canvas and runs from its start to its end point; beyond them the color stays. Without values: black 70 % at the bottom, fading out above the middle.", gradientProperties.merging(["slide": slideArg]) { a, _ in a }),
+        tool("update_gradient", "Changes a gradient. Only the given fields change.", gradientProperties.merging([
+            "slide": slideArg, "gradient": gradientArg, "arrange": arrangeArg,
+        ]) { a, _ in a }, required: ["gradient"]),
+        tool("remove_gradient", "Removes a gradient.", ["slide": slideArg, "gradient": gradientArg], required: ["gradient"]),
         tool("list_fonts", "Installed font families, or with family the styles of one family and their PostScript names (for the font field).", [
             "family": string("Family name, e.g. Helvetica Neue."),
         ], readOnly: true),
@@ -114,7 +120,19 @@ struct SlidesTools {
     private static let slotArg = integer("Slot number, 1 = top.")
     private static let boxArg = integer("Text box number on the slide, 1 = first (see texts in get_project).")
     private static let photoArg = integer("Free photo number on the slide, 1 = first (see freePhotos in get_project).")
-    private static let arrangeArg = enumeration(["front", "forward", "backward", "back"], "Moves it in the slide's back-to-front order of free text and free photos.")
+    private static let arrangeArg = enumeration(["front", "forward", "backward", "back"], "Moves it in the slide's back-to-front order of free text, free photos and gradients.")
+    private static let gradientArg = integer("Gradient number on the slide, 1 = first (see gradients in get_project).")
+    private static let gradientProperties: [String: [String: Any]] = [
+        "shape": enumeration(FreeGradient.Shape.allCases.map(\.rawValue), "linear (default): straight from start to end. radial: from the start (center) outward in a circle through the end."),
+        "start_x": number("Start in 1x pixels from the slide's left. Both ends stay on the canvas."),
+        "start_y": number("Start in 1x pixels from the slide's top."),
+        "start_color": string("Hex color at the start, e.g. #000000."),
+        "start_opacity": number("Opacity at the start in %, 0...100."),
+        "end_x": number("End in 1x pixels from the slide's left."),
+        "end_y": number("End in 1x pixels from the slide's top."),
+        "end_color": string("Hex color at the end. Doesn't matter while end_opacity is 0."),
+        "end_opacity": number("Opacity at the end in %, 0...100. 0 fades out."),
+    ]
     private static let freePhotoProperties: [String: [String: Any]] = [
         "x": number("Center in 1x pixels from the slide's left."),
         "y": number("Center in 1x pixels from the slide's top."),
@@ -354,7 +372,7 @@ struct SlidesTools {
         case "remove_text":
             let editor = try editor()
             let slideID = try slideID(args, in: editor)
-            editor.removeText(try textID(args, in: editor.slide(slideID)), in: slideID)
+            editor.removeFreeItem(try textID(args, in: editor.slide(slideID)), in: slideID)
             return try projectState()
 
         case "add_free_photo":
@@ -383,7 +401,29 @@ struct SlidesTools {
         case "remove_free_photo":
             let editor = try editor()
             let slideID = try slideID(args, in: editor)
-            editor.removePhoto(try photoID(args, in: editor.slide(slideID)), in: slideID)
+            editor.removeFreeItem(try photoID(args, in: editor.slide(slideID)), in: slideID)
+            return try projectState()
+
+        case "add_gradient":
+            let editor = try editor()
+            let slideID = try slideID(args, in: editor)
+            editor.addGradient(in: slideID, configure: try gradientChange(args))
+            return try projectState()
+
+        case "update_gradient":
+            let editor = try editor()
+            let slideID = try slideID(args, in: editor)
+            let id = try gradientID(args, in: editor.slide(slideID))
+            let change = try gradientChange(args)
+            let steps = try arrangeSteps(args, in: editor.slide(slideID))
+            editor.updateGradient(id, in: slideID) { change(&$0) }
+            if let steps { editor.arrange(id, by: steps, in: slideID) }
+            return try projectState()
+
+        case "remove_gradient":
+            let editor = try editor()
+            let slideID = try slideID(args, in: editor)
+            editor.removeFreeItem(try gradientID(args, in: editor.slide(slideID)), in: slideID)
             return try projectState()
 
         case "list_fonts":
@@ -530,6 +570,40 @@ struct SlidesTools {
         return photos[number - 1].id
     }
 
+    private func gradientID(_ args: Arguments, in slide: Slide) throws -> FreeGradient.ID {
+        let gradients = slide.gradients
+        guard let number = args.int("gradient"), gradients.indices.contains(number - 1) else {
+            throw ToolError(gradients.isEmpty ? "This slide has no gradients." : "gradient must be 1...\(gradients.count).")
+        }
+        return gradients[number - 1].id
+    }
+
+    /// Checks the gradient fields of a call and returns the change they make.
+    private func gradientChange(_ args: Arguments) throws -> (inout FreeGradient) -> Void {
+        let shape = try args.string("shape").map { value in
+            guard let shape = FreeGradient.Shape(rawValue: value) else { throw ToolError("shape must be linear or radial.") }
+            return shape
+        }
+        func stopChange(_ prefix: String) throws -> (inout FreeGradient.Stop) -> Void {
+            let color = try args.string("\(prefix)_color").map { value in
+                guard let color = RGB(hex: value) else { throw ToolError("\(prefix)_color must be a hex color like #000000.") }
+                return color
+            }
+            return { stop in
+                if let x = args.double("\(prefix)_x") { stop.x = x }
+                if let y = args.double("\(prefix)_y") { stop.y = y }
+                if let color { stop.color = color }
+                if let opacity = args.double("\(prefix)_opacity") { stop.opacity = min(max(opacity, 0), 100) }
+            }
+        }
+        let start = try stopChange("start"), end = try stopChange("end")
+        return { gradient in
+            if let shape { gradient.shape = shape }
+            start(&gradient.start)
+            end(&gradient.end)
+        }
+    }
+
     /// Places to move in the back-to-front order for `arrange`, or nil without it.
     private func arrangeSteps(_ args: Arguments, in slide: Slide) throws -> Int? {
         guard let value = args.string("arrange") else { return nil }
@@ -667,7 +741,19 @@ struct SlidesTools {
                         switch item {
                         case .text(let box): "text \((slide.texts.firstIndex { $0.id == box.id } ?? 0) + 1)"
                         case .photo(let photo): "photo \((slide.freePhotos.firstIndex { $0.id == photo.id } ?? 0) + 1)"
+                        case .gradient(let gradient): "gradient \((slide.gradients.firstIndex { $0.id == gradient.id } ?? 0) + 1)"
                         }
+                    },
+                    "gradients": slide.gradients.enumerated().map { index, gradient in
+                        func stop(_ stop: FreeGradient.Stop) -> [String: Any] {
+                            ["x": stop.x, "y": stop.y, "color": stop.color.hex, "opacity": stop.opacity]
+                        }
+                        return [
+                            "gradient": index + 1,
+                            "shape": gradient.shape.rawValue,
+                            "start": stop(gradient.start),
+                            "end": stop(gradient.end),
+                        ] as [String: Any]
                     },
                     "freePhotos": slide.freePhotos.enumerated().map { index, photo in
                         [

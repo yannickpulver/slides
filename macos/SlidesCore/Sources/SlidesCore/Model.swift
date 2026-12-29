@@ -90,7 +90,7 @@ public struct Slide: Codable, Equatable, Sendable, Identifiable {
     public var style = SlideStyle()
     /// Set once the layout is picked by hand. Until then, drops grow the layout.
     public var layoutChosen = false
-    /// Free text and free photos over the slot photos, back to front.
+    /// Free text, free photos and gradients over the slot photos, back to front.
     public var freeItems: [FreeItem] = []
 
     public init() {}

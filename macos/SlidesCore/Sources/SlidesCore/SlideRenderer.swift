@@ -94,6 +94,7 @@ public final class SlideRenderer {
             switch item {
             case .text(let box): TextRenderer.draw(box, in: context)
             case .photo(let photo): photo.draw(images[photo.file], in: context)
+            case .gradient(let gradient): gradient.draw(in: context)
             }
         }
     }
