@@ -22,6 +22,8 @@ Slides updates itself through Sparkle. It needs macOS 26 or later.
 - Film edges: thin film gate in white or black, roll film with edge print, instant film with a wide foot; set width, bottom and color
 - Free text like in Figma: press T and click (or drag for a wrapping width), move with snapping, double-click to edit, drag a corner to scale, just outside a corner to rotate (⇧ snaps to 15°), ⌥-drag or ⌘C / ⌘V to copy, set opacity; any installed font, recent ones on top
 - Free photos anywhere on a slide, shown whole: move, resize from the corners, rotate, add a photo frame; stack them with the text (⌥⌘[ / ⌥⌘])
+- Text, free photos and gradients are layers: drag them in the layer list to change what covers what
+- Gradients between photo and text, linear or radial: drag the two ends on the slide, pick color and opacity for each
 - Start screen as a grid of covers or as a filmstrip: one row per project with all its slides; click a slide to open the project there
 - Right-click any slide (canvas, filmstrip, start screen) to copy it as PNG
 - Export as PNG or MP4: Instagram (as large as the photos allow, up to 3072 × 4096 for 3:4, at least 2x) or Small (2x) with the audio of the first video

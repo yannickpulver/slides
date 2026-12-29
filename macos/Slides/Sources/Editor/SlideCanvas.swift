@@ -36,7 +36,7 @@ struct SlideCanvas: View {
         }
         .background(Color(nsColor: .underPageBackgroundColor))
         .contentShape(Rectangle())
-        .onTapGesture { editor.selectText(nil) }
+        .onTapGesture { editor.selectFreeItem(nil) }
         .dropDestination(for: URL.self) { urls, _ in
             editor.drop(urls, slot: nil, in: editor.selectedSlideID)
             return true

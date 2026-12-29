@@ -11,11 +11,16 @@ struct InspectorView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 22) {
+                // First, so the list stays put when a layer's own card shows up.
+                LayersCard(editor: editor, slide: slide)
                 if let box = editor.selectedText {
                     TextCard(editor: editor, box: box)
                 }
                 if let photo = editor.selectedPhoto {
                     FreePhotoCard(editor: editor, photo: photo)
+                }
+                if let gradient = editor.selectedGradient {
+                    GradientCard(editor: editor, gradient: gradient)
                 }
                 FormatCard(editor: editor)
                 LayoutCard(editor: editor, slide: slide)
@@ -24,7 +29,6 @@ struct InspectorView: View {
                 FilmEdgeCard(editor: editor, slide: slide)
                 CameraCard(editor: editor, slide: slide)
                 FileInfoCard(editor: editor, slide: slide)
-                FreePhotosCard(editor: editor)
                 CaptionCard(editor: editor)
                 ExportCard(editor: editor)
             }
@@ -51,7 +55,7 @@ private struct TextCard: View {
         let family = Fonts.family(of: box.font)
         let members = Fonts.members(of: family)
         Card(title: "Text", icon: "typography") {
-            Button { editor.removeText(box.id) } label: { TablerIcon("trash", size: 15) }
+            Button { editor.removeFreeItem(box.id) } label: { TablerIcon("trash", size: 15) }
                 .buttonStyle(.borderless)
                 .help("Delete text (⌫)")
         } content: {
@@ -766,26 +770,7 @@ private struct AngleSlider: View {
 
 // MARK: - Free photos
 
-/// Adds free photos to the selected slide.
-private struct FreePhotosCard: View {
-    let editor: EditorModel
-
-    var body: some View {
-        Card(title: "Free Photos", icon: "library-photo") {
-            Button(action: editor.pickFreePhotos) {
-                Label { Text("Add Free Photo…") } icon: { TablerIcon("photo-plus", size: 14) }
-                    .frame(maxWidth: .infinity)
-            }
-            if editor.selectedPhoto == nil {
-                Text("Placed in the middle. Drag to move, corners to resize.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-}
-
-/// The selected free photo: rotation, photo frame and order.
+/// The selected free photo: rotation and photo frame.
 private struct FreePhotoCard: View {
     let editor: EditorModel
     let photo: FreePhoto
@@ -797,7 +782,7 @@ private struct FreePhotoCard: View {
     var body: some View {
         let frame = photo.frame
         Card(title: "Free Photo", icon: "library-photo") {
-            Button { editor.removePhoto(photo.id) } label: { TablerIcon("trash", size: 15) }
+            Button { editor.removeFreeItem(photo.id) } label: { TablerIcon("trash", size: 15) }
                 .buttonStyle(.borderless)
                 .help("Delete photo (⌫)")
         } content: {
@@ -821,19 +806,66 @@ private struct FreePhotoCard: View {
                     update("frame-width") { $0.frame?.width = width }
                 }
             }
-            Row(label: "Order") {
-                HStack(spacing: 6) {
-                    Button { editor.arrange(photo.id, by: -1) } label: {
-                        Text("Back").frame(maxWidth: .infinity)
-                    }
-                    .help("Send Backward (⌥⌘[)")
-                    Button { editor.arrange(photo.id, by: 1) } label: {
-                        Text("Forward").frame(maxWidth: .infinity)
-                    }
-                    .help("Bring Forward (⌥⌘])")
+        }
+    }
+}
+
+// MARK: - Gradients
+
+/// The selected gradient: shape, color and opacity of both ends.
+private struct GradientCard: View {
+    let editor: EditorModel
+    let gradient: FreeGradient
+
+    private func update(_ key: String? = nil, _ change: @escaping (inout FreeGradient) -> Void) {
+        editor.updateGradient(gradient.id, key, change)
+    }
+
+    var body: some View {
+        Card(title: "Gradient", icon: "blur") {
+            Button { editor.removeFreeItem(gradient.id) } label: { TablerIcon("trash", size: 15) }
+                .buttonStyle(.borderless)
+                .help("Delete gradient (⌫)")
+        } content: {
+            Row(label: "Shape") {
+                Segmented(segments: FreeGradient.Shape.allCases.map { .init(value: $0, title: $0.name) }, selection: gradient.shape) { shape in
+                    update { $0.shape = shape }
                 }
-                .controlSize(.small)
             }
+            stop(gradient.shape == .radial ? "Center" : "Start", \.start, key: "start")
+            stop(gradient.shape == .radial ? "Edge" : "End", \.end, key: "end")
+            Button { update { $0.flip() } } label: {
+                Text("Flip Gradient").frame(maxWidth: .infinity)
+            }
+            .controlSize(.small)
+            .help("Swap the colors of the two ends")
+            Text("Drag the two dots on the slide to place it.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func stop(_ label: String, _ path: WritableKeyPath<FreeGradient, FreeGradient.Stop>, key: String) -> some View {
+        let stop = gradient[keyPath: path]
+        Row(label: label) {
+            HStack(spacing: 8) {
+                Swatch(color: .white, selected: stop.color == .white) { update { $0[keyPath: path].color = .white } }
+                Swatch(color: .black, selected: stop.color == .black) { update { $0[keyPath: path].color = .black } }
+                ColorPicker("\(label) color", selection: Binding(
+                    get: { Color(stop.color) },
+                    set: { color in update("\(key)-color") { $0[keyPath: path].color = RGB(NSColor(color)) } }
+                ), supportsOpacity: false)
+                .labelsHidden()
+            }
+        }
+        Row(label: "Opacity") {
+            Slider(value: Binding(get: { stop.opacity }, set: { value in update("\(key)-opacity") { $0[keyPath: path].opacity = value.rounded() } }), in: 0...100)
+                .controlSize(.small)
+            NumberField(value: stop.opacity, placeholder: "0", suffix: "%", help: "Opacity in %") { value in
+                update { $0[keyPath: path].opacity = value ?? 0 }
+            }
+            .frame(width: 64)
         }
     }
 }

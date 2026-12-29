@@ -2,7 +2,7 @@ import AppKit
 import SlidesCore
 import SwiftUI
 
-/// Draws a slide's free text and free photos back to front with the export's code, so the screen matches the files.
+/// Draws a slide's free text, free photos and gradients back to front with the export's code, so the screen matches the files.
 struct FreeItemsDrawing: View {
     let items: [FreeItem]
     let scale: Double
@@ -24,6 +24,7 @@ struct FreeItemsDrawing: View {
                     switch item {
                     case .text(let box): if box.id != hiddenText { TextRenderer.draw(box, in: cg) }
                     case .photo(let photo): photo.draw(images[photo.file], in: cg)
+                    case .gradient(let gradient): gradient.draw(in: cg)
                     }
                 }
             }
@@ -67,6 +68,9 @@ struct FreeItemsOverlay: View {
                     }
                 case .photo(let photo):
                     photoFrame(photo)
+                case .gradient:
+                    // Covers the whole slide; the inspector selects it, `GradientHandles` moves it.
+                    EmptyView()
                 }
             }
             ForEach(guides, id: \.self) { guide in
@@ -118,7 +122,7 @@ struct FreeItemsOverlay: View {
     @ViewBuilder
     private func frame(_ box: TextBox) -> some View {
         let rect = TextRenderer.rect(of: box).scaled(scale)
-        let selected = editor.selectedTextID == box.id
+        let selected = editor.selectedFreeItemID == box.id
         HoverFrame(selected: selected)
             .placed(at: rect, angle: box.angle)
             .gesture(
@@ -143,7 +147,7 @@ struct FreeItemsOverlay: View {
                 let angle = Self.normalized(start.angle + degrees)
                 editor.updateText(box.id, "angle") { $0.angle = angle }
             }, onEnd: endText))
-            .contextMenu { arrangeMenu(box.id) { editor.removeText(box.id) } }
+            .contextMenu { ArrangeMenu(editor: editor, slide: slide, id: box.id) }
         if selected {
             ForEach(0..<4, id: \.self) { index in
                 RotateZone(point: box.corners[index].scaled(scale), direction: Self.corners[index], angle: box.angle, corner: index) { value in
@@ -175,7 +179,7 @@ struct FreeItemsOverlay: View {
     /// Selects the box and remembers how it was when the gesture started.
     private func begin(_ box: TextBox) -> TextBox {
         if let textStart { return textStart }
-        editor.selectText(box.id)
+        editor.selectFreeItem(box.id)
         textStart = box
         return box
     }

@@ -24,12 +24,11 @@ final class EditorModel {
 
     /// Text tool: the next click on the slide places a text box.
     var placingText = false
-    private(set) var selectedTextID: TextBox.ID?
+    /// Selected free text, free photo or gradient.
+    private(set) var selectedFreeItemID: UUID?
     private(set) var editingTextID: TextBox.ID?
     /// Style of the last text the user styled, for the next new box.
     @ObservationIgnored private var textStyle: TextBox?
-    /// Selected free photo; free text and a free photo are never selected at once.
-    private(set) var selectedPhotoID: FreePhoto.ID?
 
     /// Slot of the video the trim bar shows; without a video there, it's the slide's first one.
     var trimSlot: Int?
@@ -163,9 +162,7 @@ final class EditorModel {
 
     func select(_ id: Slide.ID) {
         guard id != selectedSlideID else { return }
-        endTextEditing()
-        selectedTextID = nil
-        selectedPhotoID = nil
+        selectFreeItem(nil)
         selectedSlideID = id
     }
 
@@ -201,11 +198,49 @@ final class EditorModel {
         if let next, id == selectedSlideID { select(next) }
     }
 
+    // MARK: - Free items
+
+    /// Selects free text, a free photo or a gradient; nil drops the selection.
+    func selectFreeItem(_ id: UUID?) {
+        if id != editingTextID { endTextEditing() }
+        selectedFreeItemID = id
+        if id != nil { placingText = false }
+    }
+
+    func removeFreeItem(_ id: UUID, in slideID: Slide.ID? = nil) {
+        if editingTextID == id { editingTextID = nil }
+        if selectedFreeItemID == id { selectedFreeItemID = nil }
+        editSlide(slideID) { $0.removeFreeItem(id) }
+    }
+
+    /// Moves free text, a free photo or a gradient toward the front (positive) or the back (negative).
+    func arrange(_ id: UUID, by steps: Int, in slideID: Slide.ID? = nil) {
+        editSlide(slideID) { $0.arrangeFreeItem(id, by: steps) }
+    }
+
+    /// Moves the selected item by whole pixels. Returns false when nothing is selected.
+    func nudgeSelection(dx: Double, dy: Double) -> Bool {
+        if let box = selectedText {
+            updateText(box.id, "nudge") { $0.x += dx; $0.y += dy }
+        } else if let photo = selectedPhoto {
+            updatePhoto(photo.id, "nudge") { $0.x += dx; $0.y += dy }
+        } else if let gradient = selectedGradient {
+            let canvas = SlideLayout(slide: currentSlide, format: project.format).canvas
+            updateGradient(gradient.id, "nudge") { $0.move(dx: dx, dy: dy, in: canvas) }
+        } else {
+            return false
+        }
+        return true
+    }
+
     // MARK: - Text
 
-    var selectedText: TextBox? {
-        guard let id = selectedTextID else { return nil }
-        return currentSlide.texts.first { $0.id == id }
+    var selectedText: TextBox? { currentSlide.texts.first { $0.id == selectedFreeItemID } }
+
+    /// Turns on the text tool.
+    func startPlacingText() {
+        selectFreeItem(nil)
+        placingText = true
     }
 
     /// Places a text box with its top-left at `point` (1x canvas pixels) and starts editing it.
@@ -228,8 +263,7 @@ final class EditorModel {
         editSlide(slideID) { $0.addText(box) }
         placingText = false
         if slideID == selectedSlideID {
-            selectedPhotoID = nil
-            selectedTextID = box.id
+            selectedFreeItemID = box.id
             editingTextID = text.isEmpty ? box.id : nil
         }
         return box.id
@@ -246,24 +280,8 @@ final class EditorModel {
         if let box = currentSlide.texts.first(where: { $0.id == id }) { textStyle = box }
     }
 
-    func removeText(_ id: TextBox.ID, in slideID: Slide.ID? = nil) {
-        if editingTextID == id { editingTextID = nil }
-        if selectedTextID == id { selectedTextID = nil }
-        editSlide(slideID) { $0.removeText(id) }
-    }
-
-    func selectText(_ id: TextBox.ID?) {
-        if id != editingTextID { endTextEditing() }
-        selectedTextID = id
-        if id != nil {
-            placingText = false
-            selectedPhotoID = nil
-        }
-    }
-
     func editText(_ id: TextBox.ID) {
-        selectedPhotoID = nil
-        selectedTextID = id
+        selectedFreeItemID = id
         editingTextID = id
         placingText = false
     }
@@ -275,7 +293,7 @@ final class EditorModel {
         var copy = box
         copy.id = UUID()
         editSlide(nil, key.map { "text-\(copy.id)-\($0)" }) { $0.addText(copy) }
-        selectText(copy.id)
+        selectFreeItem(copy.id)
         return copy.id
     }
 
@@ -306,23 +324,13 @@ final class EditorModel {
         guard let id = editingTextID else { return }
         editingTextID = nil
         if let box = currentSlide.texts.first(where: { $0.id == id }), box.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            removeText(id)
+            removeFreeItem(id)
         }
     }
 
     // MARK: - Free photos
 
-    var selectedPhoto: FreePhoto? {
-        guard let id = selectedPhotoID else { return nil }
-        return currentSlide.freePhotos.first { $0.id == id }
-    }
-
-    func selectPhoto(_ id: FreePhoto.ID?) {
-        endTextEditing()
-        selectedTextID = nil
-        selectedPhotoID = id
-        if id != nil { placingText = false }
-    }
+    var selectedPhoto: FreePhoto? { currentSlide.freePhotos.first { $0.id == selectedFreeItemID } }
 
     /// Lets the user pick photos and puts them on the selected slide as free photos.
     func pickFreePhotos() {
@@ -352,7 +360,7 @@ final class EditorModel {
             photos.append(photo)
         }
         editSlide(slideID) { slide in photos.forEach { slide.addFreePhoto($0) } }
-        if slideID == selectedSlideID, let last = photos.last { selectPhoto(last.id) }
+        if slideID == selectedSlideID, let last = photos.last { selectFreeItem(last.id) }
         return photos.map(\.id)
     }
 
@@ -361,18 +369,28 @@ final class EditorModel {
         editSlide(slideID, key.map { "photo-\(id)-\($0)" }) { $0.updateFreePhoto(id, change) }
     }
 
-    func removePhoto(_ id: FreePhoto.ID, in slideID: Slide.ID? = nil) {
-        if selectedPhotoID == id { selectedPhotoID = nil }
-        editSlide(slideID) { $0.removeFreeItem(id) }
+    // MARK: - Gradients
+
+    var selectedGradient: FreeGradient? { currentSlide.gradients.first { $0.id == selectedFreeItemID } }
+
+    /// Adds a gradient between the photos and the text and selects it. By default it darkens the lower half.
+    @discardableResult
+    func addGradient(in slideID: Slide.ID? = nil, configure: (inout FreeGradient) -> Void = { _ in }) -> FreeGradient.ID? {
+        let slideID = slideID ?? selectedSlideID
+        guard let slide = project.slides.first(where: { $0.id == slideID }) else { return nil }
+        var gradient = FreeGradient(in: SlideLayout(slide: slide, format: project.format).canvas)
+        configure(&gradient)
+        editSlide(slideID) { $0.addGradient(gradient) }
+        if slideID == selectedSlideID { selectFreeItem(gradient.id) }
+        return gradient.id
     }
 
-    /// Moves free text or a free photo toward the front (positive) or the back (negative).
-    func arrange(_ id: UUID, by steps: Int, in slideID: Slide.ID? = nil) {
-        editSlide(slideID) { $0.arrangeFreeItem(id, by: steps) }
+    /// Changes a gradient. `key` merges a drag or a slider into one undo step.
+    func updateGradient(_ id: FreeGradient.ID, in slideID: Slide.ID? = nil, _ key: String? = nil, _ change: (inout FreeGradient) -> Void) {
+        editSlide(slideID, key.map { "gradient-\(id)-\($0)" }) { $0.updateGradient(id, change) }
     }
 
-    /// The selected free text or free photo.
-    var selectedFreeItemID: UUID? { selectedTextID ?? selectedPhotoID }
+    // MARK: - Slide order
 
     func moveSlide(_ id: Slide.ID, to destination: Int) {
         edit { $0.moveSlide(id, to: destination) }
