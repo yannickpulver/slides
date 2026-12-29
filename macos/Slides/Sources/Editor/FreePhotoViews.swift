@@ -6,7 +6,7 @@ extension FreeItemsOverlay {
     /// resize it with its aspect ratio, two fingers on the trackpad turn it.
     @ViewBuilder
     func photoFrame(_ photo: FreePhoto) -> some View {
-        let selected = editor.selectedPhotoID == photo.id
+        let selected = editor.selectedFreeItemID == photo.id
         HoverFrame(selected: selected)
             .placed(at: photo.outerRect.scaled(scale), angle: photo.angle)
             .gesture(
@@ -30,7 +30,7 @@ extension FreeItemsOverlay {
                 let angle = Self.normalized(start.angle + degrees)
                 editor.updatePhoto(photo.id, in: slide.id, "angle") { $0.angle = angle }
             }, onEnd: end))
-            .contextMenu { arrangeMenu(photo.id) { editor.removePhoto(photo.id, in: slide.id) } }
+            .contextMenu { ArrangeMenu(editor: editor, slide: slide, id: photo.id) }
         if selected {
             ForEach(Array(photo.corners.enumerated()), id: \.offset) { index, corner in
                 CornerHandle(point: CGPoint(x: corner.x * scale, y: corner.y * scale), index: index) { value in
@@ -40,18 +40,6 @@ extension FreeItemsOverlay {
                 }
             }
         }
-    }
-
-    /// Bring to front or back, and delete: for free text and free photos alike.
-    @ViewBuilder
-    func arrangeMenu(_ id: UUID, delete: @escaping () -> Void) -> some View {
-        let count = slide.freeItems.count
-        Button("Bring to Front") { editor.arrange(id, by: count, in: slide.id) }
-        Button("Bring Forward") { editor.arrange(id, by: 1, in: slide.id) }
-        Button("Send Backward") { editor.arrange(id, by: -1, in: slide.id) }
-        Button("Send to Back") { editor.arrange(id, by: -count, in: slide.id) }
-        Divider()
-        Button("Delete", role: .destructive, action: delete)
     }
 
     /// Scales the photo by how far the corner moved from its center, so the opposite corner
@@ -70,7 +58,7 @@ extension FreeItemsOverlay {
     /// Selects the photo and remembers how it was when the gesture started.
     private func begin(_ photo: FreePhoto) -> FreePhoto {
         if let photoStart { return photoStart }
-        editor.selectPhoto(photo.id)
+        editor.selectFreeItem(photo.id)
         photoStart = photo
         return photo
     }
@@ -86,6 +74,23 @@ extension FreeItemsOverlay {
         if value > 180 { value -= 360 }
         if value < -180 { value += 360 }
         return (value * 10).rounded() / 10
+    }
+}
+
+/// Bring to front or back, and delete: for free text, free photos and gradients alike.
+struct ArrangeMenu: View {
+    let editor: EditorModel
+    let slide: Slide
+    let id: UUID
+
+    var body: some View {
+        let count = slide.freeItems.count
+        Button("Bring to Front") { editor.arrange(id, by: count, in: slide.id) }
+        Button("Bring Forward") { editor.arrange(id, by: 1, in: slide.id) }
+        Button("Send Backward") { editor.arrange(id, by: -1, in: slide.id) }
+        Button("Send to Back") { editor.arrange(id, by: -count, in: slide.id) }
+        Divider()
+        Button("Delete", role: .destructive) { editor.removeFreeItem(id, in: slide.id) }
     }
 }
 

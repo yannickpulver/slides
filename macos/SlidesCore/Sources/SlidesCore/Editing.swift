@@ -97,6 +97,7 @@ extension Project {
             switch item {
             case .text(var box): box.id = UUID(); return .text(box)
             case .photo(var photo): photo.id = UUID(); return .photo(photo)
+            case .gradient(var gradient): gradient.id = UUID(); return .gradient(gradient)
             }
         }
         slides.insert(copy, at: index + 1)

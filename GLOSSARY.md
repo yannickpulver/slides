@@ -27,9 +27,13 @@ _Avoid_: Cell, box
 A photo or video that fills a slot. It always covers the slot and can be panned, zoomed and rotated inside it.
 _Avoid_: Grid image
 
+**Trim**:
+The part of a video, from start to end, that plays and exports. The file in the project stays whole.
+_Avoid_: Cut (that's a panorama's), clip, crop
+
 **Free photo**:
 A still image placed anywhere on a slide's canvas, like free text. Always shown whole, keeps its aspect ratio, and can be moved, resized, rotated and given a photo frame. Shares one back-to-front order with free text, above the slot photos.
-_Avoid_: Sticker, floating image, layer
+_Avoid_: Sticker, floating image
 
 **Planned tile**:
 One spot in the Instagram grid before the latest posts: a project (shown with its first slide), an image added in Gridline, or a placeholder.
@@ -42,6 +46,14 @@ _Avoid_: Planned (that's a tile in the grid, with or without a date)
 **Free text**:
 Text placed anywhere on a slide's canvas.
 _Avoid_: Caption, label
+
+**Gradient**:
+A soft blend between two colors, or from a color to nothing, over a slide's whole canvas. Linear or radial; its two ends set where it runs. Shares the back-to-front order with free text and free photos, and starts out right behind the text.
+_Avoid_: Overlay, scrim, vignette
+
+**Layer**:
+One free text, free photo or gradient in a slide's back-to-front order. The slot photos are always behind all layers.
+_Avoid_: Item, element
 
 **Border**:
 The slide-wide inset around each slot photo, where the background shows through.

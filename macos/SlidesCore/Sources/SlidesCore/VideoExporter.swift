@@ -7,7 +7,7 @@ import VideoToolbox
 ///
 /// Each video is read at 30 fps, already upright and converted to SDR (Rec. 709).
 /// Every output frame goes through `SlideRenderer`. The audio of the first video is copied.
-/// The clip is as long as the shortest video.
+/// Trimmed videos play from their start to their end. The clip is as long as the shortest one.
 struct VideoExporter {
     static let fps: Int32 = 30
 
@@ -17,22 +17,23 @@ struct VideoExporter {
 
     func export(to url: URL, progress: (Double) -> Void) async throws {
         try? FileManager.default.removeItem(at: url)
-        let files = orderedVideoFiles()
-        let assets = files.map { AVURLAsset(url: mediaURL($0)) }
+        let clips = orderedClips()
 
         var duration = CMTime.positiveInfinity
-        for asset in assets {
-            let length = try await asset.load(.duration)
+        for clip in clips {
+            var end = try await clip.asset.load(.duration)
+            if let trim = clip.media.trim { end = CMTimeMinimum(end, CMTime(seconds: trim.end, preferredTimescale: 600)) }
+            let length = end - clip.start
             if length.seconds > 0 { duration = CMTimeMinimum(duration, length) }
         }
         if !duration.isNumeric { duration = CMTime(value: 3, timescale: 1) }
 
         // Readers
         var sources: [VideoSource] = []
-        for (file, asset) in zip(files, assets) {
-            sources.append(try await VideoSource(file: file, asset: asset, duration: duration))
+        for clip in clips {
+            sources.append(try await VideoSource(clip: clip, duration: duration))
         }
-        let audio = try await AudioSource(assets: assets, duration: duration)
+        let audio = try await AudioSource(clips: clips, duration: duration)
 
         // Writer
         let width = renderer.pixelWidth
@@ -75,7 +76,7 @@ struct VideoExporter {
             try Task.checkCancellation()
             let time = CMTime(value: CMTimeValue(index), timescale: Self.fps)
             for source in sources {
-                if let frame = source.frame(at: time) { renderer.images[source.file] = frame }
+                if let frame = source.frame(at: time) { renderer.images[source.key] = frame }
             }
             // The writer interleaves: while it holds back video, it wants more audio.
             while !videoInput.isReadyForMoreMediaData {
@@ -108,12 +109,12 @@ struct VideoExporter {
         progress(1)
     }
 
-    /// Video files in slot order; the first one gives the audio.
-    private func orderedVideoFiles() -> [String] {
+    /// Videos in slot order; the first one gives the audio.
+    private func orderedClips() -> [Clip] {
         var seen = Set<String>()
         return renderer.layout.slide.slots.compactMap { media in
-            guard let media, media.kind == .video, seen.insert(media.file).inserted else { return nil }
-            return media.file
+            guard let media, media.kind == .video, seen.insert(media.imageKey).inserted else { return nil }
+            return Clip(media: media, asset: AVURLAsset(url: mediaURL(media.file)))
         }
     }
 
@@ -143,16 +144,28 @@ struct VideoExporter {
     ]
 }
 
+/// One video of the slide.
+private struct Clip {
+    let media: Media
+    let asset: AVURLAsset
+
+    /// Where it starts in the file; the readers count from here.
+    var start: CMTime { CMTime(seconds: media.startTime, preferredTimescale: 600) }
+}
+
 /// Frames of one video at 30 fps, upright, SDR.
 private final class VideoSource {
-    let file: String
+    let key: String
+    private let start: CMTime
     private let reader: AVAssetReader
     private let output: AVAssetReaderVideoCompositionOutput
     private var pending: CMSampleBuffer?
     private var current: CGImage?
 
-    init(file: String, asset: AVURLAsset, duration: CMTime) async throws {
-        self.file = file
+    init(clip: Clip, duration: CMTime) async throws {
+        key = clip.media.imageKey
+        start = clip.start
+        let asset = clip.asset
         let tracks = try await asset.loadTracks(withMediaType: .video)
         var configuration = try await AVVideoComposition.Configuration(for: asset)
         configuration.frameDuration = CMTime(value: 1, timescale: VideoExporter.fps)
@@ -162,7 +175,7 @@ private final class VideoSource {
         configuration.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
         let composition = AVVideoComposition(configuration: configuration)
         reader = try AVAssetReader(asset: asset)
-        reader.timeRange = CMTimeRange(start: .zero, duration: duration)
+        reader.timeRange = CMTimeRange(start: clip.start, duration: duration)
         output = AVAssetReaderVideoCompositionOutput(videoTracks: tracks, videoSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
         ])
@@ -171,11 +184,11 @@ private final class VideoSource {
         guard reader.startReading() else { throw reader.error ?? CocoaError(.fileReadUnknown) }
     }
 
-    /// Latest frame at or before `time`.
+    /// Latest frame at or before `time`, counted from the clip's start.
     func frame(at time: CMTime) -> CGImage? {
         while true {
             if pending == nil { pending = output.copyNextSampleBuffer() }
-            guard let sample = pending, CMSampleBufferGetPresentationTimeStamp(sample) <= time else { break }
+            guard let sample = pending, CMSampleBufferGetPresentationTimeStamp(sample) - start <= time else { break }
             if let buffer = sample.imageBuffer {
                 var image: CGImage?
                 VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &image)
@@ -193,14 +206,16 @@ private final class AudioSource {
 
     private let reader: AVAssetReader
     private let output: AVAssetReaderTrackOutput
+    private let start: CMTime
     private let duration: CMTime
     private var pending: CMSampleBuffer?
 
-    init?(assets: [AVURLAsset], duration: CMTime) async throws {
-        for asset in assets {
+    init?(clips: [Clip], duration: CMTime) async throws {
+        for clip in clips {
+            let asset = clip.asset
             guard let track = try await asset.loadTracks(withMediaType: .audio).first else { continue }
             reader = try AVAssetReader(asset: asset)
-            reader.timeRange = CMTimeRange(start: .zero, duration: duration)
+            reader.timeRange = CMTimeRange(start: clip.start, duration: duration)
             output = AVAssetReaderTrackOutput(track: track, outputSettings: [
                 AVFormatIDKey: kAudioFormatLinearPCM,
                 AVSampleRateKey: Self.sampleRate,
@@ -211,6 +226,7 @@ private final class AudioSource {
                 AVLinearPCMIsNonInterleaved: false,
             ])
             reader.add(output)
+            start = clip.start
             self.duration = duration
             guard reader.startReading() else { throw reader.error ?? CocoaError(.fileReadUnknown) }
             return
@@ -228,7 +244,7 @@ private final class AudioSource {
     func feed(until time: CMTime, to input: AVAssetWriterInput, writer: AVAssetWriter) throws -> Bool {
         var appended = false
         while !finished, input.isReadyForMoreMediaData {
-            guard let sample = next(), CMSampleBufferGetPresentationTimeStamp(sample) < duration else {
+            guard let sample = try next(), CMSampleBufferGetPresentationTimeStamp(sample) < duration else {
                 input.markAsFinished()
                 finished = true
                 break
@@ -241,8 +257,13 @@ private final class AudioSource {
         return appended
     }
 
-    private func next() -> CMSampleBuffer? {
-        if pending == nil { pending = output.copyNextSampleBuffer() }
+    /// The next samples, timed from the clip's start.
+    private func next() throws -> CMSampleBuffer? {
+        if pending == nil, let sample = output.copyNextSampleBuffer() {
+            var timing = try sample.sampleTimingInfo(at: 0)
+            timing.presentationTimeStamp = timing.presentationTimeStamp - start
+            pending = try CMSampleBuffer(copying: sample, withNewTiming: [timing])
+        }
         return pending
     }
 }

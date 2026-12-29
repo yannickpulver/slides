@@ -5,8 +5,8 @@ import ImageIO
 
 /// Draws the frames of one slide at a fixed scale.
 ///
-/// `images` maps a media file name to its decoded, upright pixels. The video export swaps
-/// in a new frame per video file before each `draw`.
+/// `images` maps a media file name (`Media.imageKey` in slots) to its decoded, upright pixels.
+/// The video export swaps in a new frame per video before each `draw`.
 public final class SlideRenderer {
     public let layout: SlideLayout
     public let scale: Double
@@ -51,7 +51,7 @@ public final class SlideRenderer {
         }
 
         for (index, media) in slide.slots.enumerated() {
-            guard let media, index < layout.slots.count, let image = images[media.file] else { continue }
+            guard let media, index < layout.slots.count, let image = images[media.imageKey] else { continue }
             let mediaSize = CGSize(width: image.width, height: image.height)
             let visible = layout.visibleArea(slot: index)
             guard visible.intersects(partRect) else { continue }
@@ -68,7 +68,7 @@ public final class SlideRenderer {
         if let edge = slide.style.filmEdge, let tint = slide.style.filmEdgeTint {
             var sizes: [Int: CGSize] = [:]
             for (index, media) in slide.slots.enumerated() {
-                if let media, let image = images[media.file] { sizes[index] = CGSize(width: image.width, height: image.height) }
+                if let media, let image = images[media.imageKey] { sizes[index] = CGSize(width: image.width, height: image.height) }
             }
             let rect = layout.filmEdgeRect(mediaSizes: sizes)
             if edge.isFrame {
@@ -94,6 +94,7 @@ public final class SlideRenderer {
             switch item {
             case .text(let box): TextRenderer.draw(box, in: context)
             case .photo(let photo): photo.draw(images[photo.file], in: context)
+            case .gradient(let gradient): gradient.draw(in: context)
             }
         }
     }
@@ -217,8 +218,11 @@ extension SlideRenderer {
     public static func thumbnails(of slide: Slide, format: Format, frameNumber: Int = 1, height: Double, mediaURL: @Sendable (String) -> URL) async -> [CGImage] {
         let maxPixelSize = Int(height * 2.5)
         var images: [String: CGImage] = [:]
-        for file in Set(slide.slots.compactMap(\.self).map(\.file) + slide.freePhotos.map(\.file)) {
-            images[file] = await MediaLoader.preview(at: mediaURL(file), maxPixelSize: maxPixelSize)
+        for media in slide.slots.compactMap(\.self) where images[media.imageKey] == nil {
+            images[media.imageKey] = await MediaLoader.preview(at: mediaURL(media.file), time: media.startTime, maxPixelSize: maxPixelSize)
+        }
+        for file in Set(slide.freePhotos.map(\.file)) where images[file] == nil {
+            images[file] = MediaLoader.image(at: mediaURL(file), maxPixelSize: maxPixelSize)
         }
         let background = slide.style.backgroundImage.flatMap { MediaLoader.image(at: mediaURL($0), maxPixelSize: maxPixelSize) }
         let renderer = SlideRenderer(

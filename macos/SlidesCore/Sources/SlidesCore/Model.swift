@@ -90,7 +90,7 @@ public struct Slide: Codable, Equatable, Sendable, Identifiable {
     public var style = SlideStyle()
     /// Set once the layout is picked by hand. Until then, drops grow the layout.
     public var layoutChosen = false
-    /// Free text and free photos over the slot photos, back to front.
+    /// Free text, free photos and gradients over the slot photos, back to front.
     public var freeItems: [FreeItem] = []
 
     public init() {}
@@ -149,18 +149,48 @@ public struct Media: Codable, Equatable, Sendable {
     public var crop = Crop()
     /// Path of the file it was imported from. Optional, so projects from before it still open.
     public var origin: String?
+    /// The part of a video that plays and exports; nil = all of it.
+    public var trim: Trim?
 
-    public init(file: String, kind: Kind, crop: Crop = Crop(), origin: String? = nil) {
+    public init(file: String, kind: Kind, crop: Crop = Crop(), origin: String? = nil, trim: Trim? = nil) {
         self.file = file
         self.kind = kind
         self.crop = crop
         self.origin = origin
+        self.trim = trim
     }
+
+    /// Where a video starts, in seconds. Its poster is this frame.
+    public var startTime: Double { trim?.start ?? 0 }
+
+    /// Tells the pixels of one video trimmed two ways apart; otherwise the file name.
+    var imageKey: String { trim.map { "\(file)#\($0.start)-\($0.end)" } ?? file }
 
     public enum Kind: String, Codable, Sendable {
         case image
         case video
     }
+}
+
+/// Start and end of a trimmed video, in seconds of the file.
+public struct Trim: Codable, Equatable, Hashable, Sendable {
+    /// Shortest part that can be left.
+    public static let minLength = 0.5
+
+    public var start: Double
+    public var end: Double
+
+    /// Keeps the part inside the video and at least `minLength` long. Nil when it's the whole video.
+    public init?(start: Double, end: Double, duration: Double) {
+        let start = min(max(start, 0), max(duration - Self.minLength, 0))
+        let end = min(max(end, start + Self.minLength), duration)
+        // Less than half a frame off either side is no trim.
+        guard start > 0.015 || end < duration - 0.015 else { return nil }
+        self.start = start
+        self.end = end
+    }
+
+    public var length: Double { end - start }
 }
 
 /// Pan, zoom and rotation of a photo. Pan and zoom apply in fill mode, rotation in both.

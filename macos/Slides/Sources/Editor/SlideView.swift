@@ -81,13 +81,17 @@ struct SlideView: View {
                     switch item {
                     case .text(let box): box.contains(point, margin: 6 / scale)
                     case .photo(let photo): photo.contains(point)
+                    case .gradient: false
                     }
                 }
-                if !hit {
-                    editor.selectText(nil)
-                    editor.selectPhoto(nil)
-                }
+                if !hit { editor.selectFreeItem(nil) }
             }, isEnabled: editor != nil)
+            // Outside the clipping, so an end on the slide's edge shows whole.
+            .overlay(alignment: .topLeading) {
+                if let editor, let gradient = editor.selectedGradient {
+                    GradientHandles(editor: editor, slide: slide, gradient: gradient, canvas: layout.canvas, scale: scale)
+                }
+            }
         }
     }
 
@@ -95,7 +99,7 @@ struct SlideView: View {
     private var mediaSizes: [Int: CGSize] {
         var sizes: [Int: CGSize] = [:]
         for (index, media) in slide.slots.enumerated() {
-            if let media, let image = MediaCache.shared.image(for: mediaURL(media.file)) {
+            if let media, let image = MediaCache.shared.image(for: media, at: mediaURL(media.file)) {
                 sizes[index] = CGSize(width: image.width, height: image.height)
             }
         }

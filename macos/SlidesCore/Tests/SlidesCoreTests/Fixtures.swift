@@ -36,7 +36,8 @@ enum Fixtures {
     }
 
     /// A green video of `seconds` at 30 fps, optionally with a 440 Hz tone.
-    static func video(seconds: Double, width: Int = 320, height: Int = 240, audio: Bool = false, in folder: URL) async throws -> URL {
+    /// Before `greenFrom` seconds it's red and silent.
+    static func video(seconds: Double, width: Int = 320, height: Int = 240, audio: Bool = false, greenFrom: Double = 0, in folder: URL) async throws -> URL {
         let url = folder.appending(path: "clip-\(UUID().uuidString.prefix(4)).mov")
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -69,7 +70,7 @@ enum Fixtures {
             var format: CMAudioFormatDescription?
             CMAudioFormatDescriptionCreate(allocator: nil, asbd: &asbd, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &format)
             for start in stride(from: 0, to: Int(seconds * sampleRate), by: chunk) {
-                let samples = (0..<chunk).map { Int16(sin(Double(start + $0) * 2 * .pi * 440 / sampleRate) * 8000) }
+                let samples = (0..<chunk).map { Double(start + $0) / sampleRate < greenFrom ? 0 : Int16(sin(Double(start + $0) * 2 * .pi * 440 / sampleRate) * 8000) }
                 var block: CMBlockBuffer?
                 CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: chunk * 2, blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: chunk * 2, flags: 0, blockBufferOut: &block)
                 samples.withUnsafeBytes { _ = CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block!, offsetIntoDestination: 0, dataLength: chunk * 2) }
@@ -102,10 +103,11 @@ enum Fixtures {
             CVPixelBufferLockBaseAddress(buffer!, [])
             let base = CVPixelBufferGetBaseAddress(buffer!)!.assumingMemoryBound(to: UInt8.self)
             let rowBytes = CVPixelBufferGetBytesPerRow(buffer!)
+            let green = time.seconds >= greenFrom
             for y in 0..<height {
                 for x in 0..<width {
                     let p = base + y * rowBytes + x * 4
-                    p[0] = 0; p[1] = 200; p[2] = 0; p[3] = 255 // BGRA green
+                    p[0] = 0; p[1] = green ? 200 : 0; p[2] = green ? 0 : 200; p[3] = 255 // BGRA
                 }
             }
             CVPixelBufferUnlockBaseAddress(buffer!, [])

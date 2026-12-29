@@ -15,18 +15,49 @@ final class MediaCache {
     static let sharpLimit = 3
 
     private(set) var images: [URL: CGImage] = [:]
+    /// First frames of trimmed videos.
+    private var trimmedPosters: [Poster: CGImage] = [:]
     /// Sharper decodes with the long side they were asked for.
     private(set) var sharp: [URL: (image: CGImage, size: Int)] = [:]
     @ObservationIgnored private var loading: Set<URL> = []
     @ObservationIgnored private var loadingSharp: [URL: Int] = [:]
     @ObservationIgnored private var sharpOrder: [URL] = []
     @ObservationIgnored private var cameras: [URL: CameraInfo] = [:]
+    @ObservationIgnored private var loadingPosters: Set<Poster> = []
+
+    private struct Poster: Hashable {
+        let url: URL
+        let time: Double
+    }
 
     /// Returns the preview if decoded; otherwise starts decoding and returns `nil` until it lands.
     func image(for url: URL) -> CGImage? {
         if let image = images[url] { return image }
         load(url)
         return nil
+    }
+
+    /// The preview of a slot's photo or video. A trimmed video shows the frame it starts at,
+    /// and its very first one until that lands.
+    func image(for media: Media, at url: URL) -> CGImage? {
+        guard media.startTime > 0 else { return image(for: url) }
+        let poster = Poster(url: url, time: media.startTime)
+        if let image = trimmedPosters[poster] { return image }
+        if loadingPosters.insert(poster).inserted {
+            Task {
+                await preloadPoster(url, time: poster.time)
+                loadingPosters.remove(poster)
+            }
+        }
+        return images[url]
+    }
+
+    /// Decodes the frame a trimmed video starts at, so the slot can switch to it without a flash.
+    func preloadPoster(_ url: URL, time: Double) async {
+        let poster = Poster(url: url, time: time)
+        guard time > 0, trimmedPosters[poster] == nil else { return }
+        let image = await Self.decode(url, time: time, maxPixelSize: Self.maxPixelSize)
+        if let image { trimmedPosters[poster] = image }
     }
 
     /// Like `image(for:)`, but sharp enough for `pixels` on the long side: decodes a bigger
@@ -95,7 +126,7 @@ final class MediaCache {
     }
 
     @concurrent
-    private static func decode(_ url: URL, maxPixelSize: Int) async -> CGImage? {
-        await MediaLoader.preview(at: url, maxPixelSize: maxPixelSize)
+    private static func decode(_ url: URL, time: Double = 0, maxPixelSize: Int) async -> CGImage? {
+        await MediaLoader.preview(at: url, time: time, maxPixelSize: maxPixelSize)
     }
 }

@@ -69,23 +69,38 @@ public enum MediaLoader {
         return CGSize(width: abs(turned.width), height: abs(turned.height))
     }
 
-    /// First frame of a video, upright.
-    public static func videoPoster(at url: URL, maxPixelSize: Int? = nil) async -> CGImage? {
+    /// Length of a video in seconds.
+    public static func duration(at url: URL) async -> Double? {
+        guard let seconds = try? await AVURLAsset(url: url).load(.duration).seconds, seconds.isFinite, seconds > 0 else { return nil }
+        return seconds
+    }
+
+    /// Frame of a video at `time` seconds (the first one by default), upright.
+    public static func videoPoster(at url: URL, time: Double = 0, maxPixelSize: Int? = nil) async -> CGImage? {
+        await frame(at: url, time: time, before: .zero, maxPixelSize: maxPixelSize)
+    }
+
+    /// Frame close to `time` seconds, also right at the end, where no frame starts anymore.
+    public static func videoFrame(at url: URL, time: Double, maxPixelSize: Int? = nil) async -> CGImage? {
+        await frame(at: url, time: time, before: CMTime(value: 1, timescale: 10), maxPixelSize: maxPixelSize)
+    }
+
+    private static func frame(at url: URL, time: Double, before: CMTime, maxPixelSize: Int?) async -> CGImage? {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = true
-        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceBefore = before
         generator.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 10)
         if let maxPixelSize {
             generator.maximumSize = CGSize(width: maxPixelSize, height: maxPixelSize)
         }
-        return try? await generator.image(at: .zero).image
+        return try? await generator.image(at: CMTime(seconds: time, preferredTimescale: 600)).image
     }
 
-    /// Photo or video poster, whichever the file is.
-    public static func preview(at url: URL, maxPixelSize: Int? = nil) async -> CGImage? {
+    /// Photo or video poster (the frame at `time` seconds), whichever the file is.
+    public static func preview(at url: URL, time: Double = 0, maxPixelSize: Int? = nil) async -> CGImage? {
         switch kind(of: url) {
         case .image: image(at: url, maxPixelSize: maxPixelSize)
-        case .video: await videoPoster(at: url, maxPixelSize: maxPixelSize)
+        case .video: await videoPoster(at: url, time: time, maxPixelSize: maxPixelSize)
         case nil: nil
         }
     }
