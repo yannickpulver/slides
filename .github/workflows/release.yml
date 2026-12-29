@@ -72,6 +72,10 @@ jobs:
 
       - name: Run SlidesCore tests
         working-directory: macos/SlidesCore
+        # A hanging test fails here instead of holding the runner for hours; unbuffered, the log names it.
+        timeout-minutes: 10
+        env:
+          NSUnbufferedIO: "YES"
         run: swift test
 
       - name: Generate Xcode project

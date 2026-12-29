@@ -218,7 +218,8 @@ struct FilmFrameSeamTests {
     }
 }
 
-struct ExportTests {
+/// One at a time, with the trim tests: several video encoders at once can hang a virtual Mac on CI.
+@Suite(.serialized) struct ExportTests {
     @Test func namesFollowFrameOrder() {
         var project = Project(name: "Test")
         project.slides[0].choose(.single, span: 2)

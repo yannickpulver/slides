@@ -4,7 +4,8 @@ import Foundation
 import Testing
 @testable import SlidesCore
 
-struct TrimTests {
+/// Part of the export suite, so all video tests run one at a time.
+extension ExportTests {
     @Test func staysInsideTheVideo() {
         #expect(Trim(start: 0, end: 10, duration: 10) == nil)
         #expect(Trim(start: -3, end: 99, duration: 10) == nil)
@@ -43,7 +44,7 @@ struct TrimTests {
         #expect(try await loudness(of: url, from: 0.7, to: 0.9) > 1000)
     }
 
-    @Test func frameAtTheVeryEnd() async throws {
+    @Test(.timeLimit(.minutes(1))) func frameAtTheVeryEnd() async throws {
         let clip = try await Fixtures.video(seconds: 2, greenFrom: 1, in: Fixtures.tempFolder())
         #expect(isGreen(try #require(await MediaLoader.videoFrame(at: clip, time: 2))))
         #expect(await MediaLoader.duration(at: clip) == 2)
