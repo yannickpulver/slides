@@ -63,13 +63,17 @@ extension ExportTests {
         #expect(abs(try await AVURLAsset(url: url).load(.duration).seconds - 0.8) < 0.1)
         let frame = try #require(await MediaLoader.videoPoster(at: url, time: 0.5))
         let top = frame.pixel(x: 384, y: 250), bottom = frame.pixel(x: 384, y: 770)
-        #expect(top.r > 150 && top.g < 60)
-        #expect(bottom.g > 150 && bottom.r < 60)
+        #expect(top.r > 150 && top.g < 90, "\(top)")
+        #expect(isGreen(bottom), "\(bottom)")
     }
 
     private func isGreen(_ image: CGImage) -> Bool {
-        let pixel = image.pixel(x: image.width / 2, y: image.height / 2)
-        return pixel.g > 150 && pixel.r < 90
+        isGreen(image.pixel(x: image.width / 2, y: image.height / 2))
+    }
+
+    /// The video color conversion differs a bit between Macs: pure green comes back with a red of about 60.
+    private func isGreen(_ pixel: (r: Int, g: Int, b: Int)) -> Bool {
+        pixel.g > 150 && pixel.r < 90
     }
 
     /// Peak sample between two times.
