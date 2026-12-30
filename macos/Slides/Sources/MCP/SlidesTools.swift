@@ -38,10 +38,11 @@ struct SlidesTools {
             "account": string("Instagram username it's scheduled on. Fails if Slides is signed in to another one, whose grid this isn't."),
         ], required: ["project", "date"]),
         tool("unschedule_project", "Notes that a project is no longer scheduled on Instagram. It stays on the grid.", ["project": projectArg], required: ["project"]),
-        tool("get_project", "The open project: name, caption, format, selected slide and every slide with its photos and style.", readOnly: true),
-        tool("update_project", "Renames the open project, changes its format or sets the post caption.", [
+        tool("get_project", "The open project: name, caption, format, selected slide and every slide with its photos, style and own caption. captionMode says which captions count: the project's (one) or the slides' (per_slide).", readOnly: true),
+        tool("update_project", "Renames the open project, changes its format or sets the post caption, one for the post or one per slide.", [
             "name": string("New name."),
             "caption": string("Caption for the post (Instagram allows \(Project.maxCaption) characters). \"\" clears it."),
+            "caption_mode": enumeration(["one", "per_slide"], "one: caption is the post's text. per_slide: every slide has its own, set with caption in update_slide. Switching keeps both texts."),
             "format": enumeration(["3:4", "9:16", "4:3"], "Frame format: 3:4 portrait (768 × 1024), 9:16 portrait (576 × 1024) or 4:3 landscape (1024 × 768)."),
         ]),
         tool("select_slide", "Selects a slide, so the editor shows it.", ["slide": slideArg], required: ["slide"]),
@@ -53,7 +54,7 @@ struct SlidesTools {
             "slide": slideArg,
             "to": integer("Position the slide ends up at, 1 = first."),
         ], required: ["slide", "to"]),
-        tool("update_slide", "Changes a slide's layout and style. Only the given fields change; all in one undo step.", [
+        tool("update_slide", "Changes a slide's layout, style and caption. Only the given fields change; all in one undo step.", [
             "slide": slideArg,
             "layout": integer("Rows of photos: 1 to 6. Sets span to 1."),
             "columns": integer("Photos side by side per row: 1 to \(Slide.maxColumns). Sets span to 1."),
@@ -69,6 +70,7 @@ struct SlidesTools {
             "film_edge_width": number("Film edge thickness in 1x pixels: 3...30 for white and black (default 7), 12...80 for roll (30) and instant (34). Applied after film_edge."),
             "film_edge_bottom": number("Height of the instant film's foot in 1x pixels, 12...240 (default 124). Applied after film_edge."),
             "show_crop": ["type": "boolean", "description": "Each slot shows its whole photo dimmed, with the crop as a bright box and thirds grid (also exported)."],
+            "caption": string("This slide's caption for the post, not drawn on the slide. Used when captionMode is per_slide, see update_project. \"\" clears it."),
         ]),
         tool("add_media", "Copies photos or videos into the project and puts them on a slide. Fills empty slots first; until a layout is chosen by hand, the layout grows to fit up to 3.", [
             "paths": ["type": "array", "items": ["type": "string"], "description": "Absolute file paths of photos or videos."],
@@ -260,8 +262,11 @@ struct SlidesTools {
 
         case "update_project":
             let editor = try editor()
+            let captionMode = args.string("caption_mode")
+            guard [nil, "one", "per_slide"].contains(captionMode) else { throw ToolError("caption_mode must be one or per_slide.") }
             if let name = args.string("name") { editor.rename(name) }
             if let caption = args.string("caption") { editor.setCaption(caption) }
+            if let captionMode { editor.setCaptionPerSlide(captionMode == "per_slide") }
             if let label = args.string("format") {
                 guard let format = Format.allCases.first(where: { $0.label == label }) else { throw ToolError("Unknown format \(label).") }
                 editor.setFormat(format)
@@ -550,6 +555,7 @@ struct SlidesTools {
             }
             if let showCrop = args.bool("show_crop") { slide.style.showCrop = showCrop }
             if let background { slide.style.backgroundImage = background }
+            if let caption = args.string("caption") { slide.caption = caption.isEmpty ? nil : caption }
         }
         return try projectState()
     }
@@ -730,6 +736,7 @@ struct SlidesTools {
             "id": project.id.uuidString,
             "name": project.name,
             "caption": project.caption ?? "",
+            "captionMode": project.captionPerSlide == true ? "per_slide" : "one",
             "folder": editor.url.path,
             "format": project.format.label,
             "frameSize": ["width": project.format.width, "height": project.format.height],
@@ -741,6 +748,7 @@ struct SlidesTools {
                     "layout": slide.layout.rawValue,
                     "columns": slide.columns,
                     "span": slide.span,
+                    "caption": slide.caption ?? "",
                     "slots": slide.slots.map { media -> Any in
                         guard let media else { return NSNull() }
                         return [

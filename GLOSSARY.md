@@ -43,6 +43,10 @@ _Avoid_: Post (that's what is on Instagram), grid image
 A project whose post is scheduled on Instagram, with the time it goes live, its post date. Slides only knows about it; Instagram publishes it.
 _Avoid_: Planned (that's a tile in the grid, with or without a date)
 
+**Caption**:
+The text that goes with the post, not drawn on a slide. A project has one for the whole post, or one per slide; switching keeps both.
+_Avoid_: Description, text (that's free text)
+
 **Free text**:
 Text placed anywhere on a slide's canvas.
 _Avoid_: Caption, label

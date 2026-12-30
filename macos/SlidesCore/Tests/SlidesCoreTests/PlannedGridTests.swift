@@ -180,5 +180,9 @@ struct PlannedGridTests {
         changed.place([Media(file: "a.jpg", kind: .image)], at: nil)
         #expect(summary([first]).coverFingerprint == summary([first, Slide()], name: "y").coverFingerprint)
         #expect(summary([first]).coverFingerprint != summary([changed]).coverFingerprint)
+        // A caption isn't on the cover, so it must not upload a new one to Gridline.
+        var captioned = first
+        captioned.caption = "Morning in Arolla"
+        #expect(summary([first]).coverFingerprint == summary([captioned]).coverFingerprint)
     }
 }

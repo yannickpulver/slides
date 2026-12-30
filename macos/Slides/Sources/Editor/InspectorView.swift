@@ -29,7 +29,7 @@ struct InspectorView: View {
                 FilmEdgeCard(editor: editor, slide: slide)
                 CameraCard(editor: editor, slide: slide)
                 FileInfoCard(editor: editor, slide: slide)
-                CaptionCard(editor: editor)
+                CaptionCard(editor: editor, slide: slide)
                 ExportCard(editor: editor)
             }
             .padding(16)
@@ -351,14 +351,14 @@ private struct FormatCard: View {
 
 // MARK: - Caption
 
-/// The post's text, kept with the project. Also read and written over MCP.
+/// The post's text, one for the whole post or one per slide. Also read and written over MCP.
 private struct CaptionCard: View {
     let editor: EditorModel
-    /// The editor types into its own copy: writing every keystroke through the project
-    /// and back made the text view reset the cursor to the end.
-    @State private var caption = ""
+    let slide: Slide
 
     var body: some View {
+        let perSlide = editor.settled.captionPerSlide ?? false
+        let caption = (perSlide ? slide.caption : editor.settled.caption) ?? ""
         Card(title: "Caption", icon: "message") {
             Button {
                 NSPasteboard.general.clearContents()
@@ -366,25 +366,55 @@ private struct CaptionCard: View {
             } label: { TablerIcon("copy", size: 15) }
                 .buttonStyle(.borderless)
                 .disabled(caption.isEmpty)
-                .help("Copy caption")
+                .help(perSlide ? "Copy this slide's caption" : "Copy caption")
         } content: {
+            Segmented(segments: [.init(value: false, title: "One caption"), .init(value: true, title: "Per slide")], selection: perSlide, fill: true) {
+                editor.setCaptionPerSlide($0)
+            }
+            let number = (editor.settled.index(of: slide.id) ?? 0) + 1
+            CaptionEditor(caption: caption, placeholder: perSlide ? "Write a caption for slide \(number)…" : "Write a caption…") { text in
+                if perSlide { editor.setCaption(text, of: slide.id) } else { editor.setCaption(text) }
+            }
+            // A fresh text view per caption, so its own undo can't bring one slide's text into another.
+            .id(perSlide ? slide.id : nil)
+        }
+    }
+}
+
+private struct CaptionEditor: View {
+    let caption: String
+    let placeholder: String
+    let onChange: (String) -> Void
+    /// The editor types into its own copy: writing every keystroke through the project
+    /// and back made the text view reset the cursor to the end.
+    @State private var text: String
+
+    init(caption: String, placeholder: String, onChange: @escaping (String) -> Void) {
+        self.caption = caption
+        self.placeholder = placeholder
+        self.onChange = onChange
+        _text = State(initialValue: caption)
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
             // A text editor, not a field: Return starts a new line. The hidden copy of the text
             // sets the height, so the box grows with the caption instead of scrolling.
             ZStack(alignment: .topLeading) {
-                Text(caption + "\n")
+                Text(text + "\n")
                     .font(.body)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 6)
                     .frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading)
                     .hidden()
-                TextEditor(text: $caption)
+                TextEditor(text: $text)
                     .font(.body)
                     .scrollContentBackground(.hidden)
                     .scrollDisabled(true)
                     .padding(.horizontal, 3)
                     .padding(.vertical, 6)
-                if caption.isEmpty {
-                    Text("Write a caption…")
+                if text.isEmpty {
+                    Text(placeholder)
                         .foregroundStyle(.tertiary)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 6)
@@ -393,19 +423,18 @@ private struct CaptionCard: View {
             }
             .background(Color(nsColor: .textBackgroundColor).opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
-            Text("\(caption.count) / \(Project.maxCaption)")
+            Text("\(text.count) / \(Project.maxCaption)")
                 .font(.callout)
                 .monospacedDigit()
-                .foregroundStyle(caption.count > Project.maxCaption ? .red : .secondary)
+                .foregroundStyle(text.count > Project.maxCaption ? .red : .secondary)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .onAppear { caption = editor.settled.caption ?? "" }
-        .onChange(of: caption) { _, text in
-            if text != (editor.project.caption ?? "") { editor.setCaption(text) }
+        .onChange(of: text) { _, text in
+            if text != caption { onChange(text) }
         }
-        // Undo, MCP or another project change it from outside.
-        .onChange(of: editor.settled.caption) { _, text in
-            if (text ?? "") != caption { caption = text ?? "" }
+        // Undo or MCP change it from outside.
+        .onChange(of: caption) { _, caption in
+            if caption != text { text = caption }
         }
     }
 }

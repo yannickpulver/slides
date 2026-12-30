@@ -136,6 +136,42 @@ struct EditingTests {
         #expect(withCaption.caption == "Morning in Arolla")
     }
 
+    /// JSON as written before captions per slide has neither key, and a project without them still writes the same.
+    @Test func projectWithoutSlideCaptionsStillDecodes() throws {
+        var project = Project(name: "Arolla")
+        project.caption = "Morning in Arolla"
+        let data = try JSONEncoder().encode(project)
+        let json = String(decoding: data, as: UTF8.self)
+        #expect(!json.contains("captionPerSlide"))
+        #expect(json.components(separatedBy: "\"caption\"").count == 2)
+        let decoded = try JSONDecoder().decode(Project.self, from: data)
+        #expect(decoded.captionPerSlide == nil)
+        #expect(decoded.slides[0].caption == nil)
+
+        project.captionPerSlide = true
+        project.slides[0].caption = "The hut"
+        let both = try JSONDecoder().decode(Project.self, from: try JSONEncoder().encode(project))
+        #expect(both == project)
+        #expect(both.caption == "Morning in Arolla")
+    }
+
+    @Test func slideCaptionsMoveWithTheirSlide() {
+        var project = Project(name: "Arolla")
+        let first = project.slides[0].id
+        project.slides[0].caption = "a"
+        let second = project.insertSlide(after: first)
+        #expect(project.slides[1].caption == nil)
+        project.updateSlide(second) { $0.caption = "b" }
+        _ = project.duplicateSlide(first)
+        #expect(project.slides.map(\.caption) == ["a", "a", "b"])
+        project.moveSlide(second, to: 0)
+        #expect(project.slides.map(\.caption) == ["b", "a", "a"])
+        _ = project.removeSlide(first)
+        #expect(project.slides.map(\.caption) == ["b", "a"])
+        project.updateSlide(second) { $0.choose(.three, columns: 2) }
+        #expect(project.slides[0].caption == "b")
+    }
+
     @Test func unknownFilmEdgeStillDecodes() throws {
         let json = #"{"fit":"fill","border":10,"gap":0,"color":{"r":1,"g":1,"b":1},"blur":0,"filmEdge":"white_thin_1"}"#
         let style = try JSONDecoder().decode(SlideStyle.self, from: Data(json.utf8))

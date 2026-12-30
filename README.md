@@ -26,6 +26,7 @@ Slides updates itself through Sparkle. It needs macOS 26 or later.
 - Gradients between photo and text, linear or radial: drag the two ends on the slide, pick color and opacity for each
 - Start screen as a grid of covers or as a filmstrip: one row per project with all its slides; click a slide to open the project there
 - Right-click any slide (canvas, filmstrip, start screen) to copy it as PNG
+- A caption for the post, or one per slide, with a character count and a copy button
 - Export as PNG or MP4: Instagram (as large as the photos allow, up to 3072 × 4096 for 3:4, at least 2x) or Small (2x) with the audio of the first video
 - Exported files are dated one second apart, so apps keep the order
 - Output sharpening (off, low, standard, high) for photos exported smaller than their file

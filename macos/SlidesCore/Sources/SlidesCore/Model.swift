@@ -9,6 +9,9 @@ public struct Project: Codable, Equatable, Sendable, Identifiable {
     public var slides: [Slide] = [Slide()]
     /// Text for the post. Optional, so projects from before it still open.
     public var caption: String?
+    /// Every slide has its own caption (`Slide.caption`) instead of one for the post. Switching keeps both texts.
+    /// Optional, so projects from before it still open.
+    public var captionPerSlide: Bool?
 
     /// Instagram's caption limit, in characters.
     public static let maxCaption = 2200
@@ -92,11 +95,13 @@ public struct Slide: Codable, Equatable, Sendable, Identifiable {
     public var layoutChosen = false
     /// Free text, free photos and gradients over the slot photos, back to front.
     public var freeItems: [FreeItem] = []
+    /// Text for the post about this slide, used when the project has a caption per slide. Not drawn on the slide.
+    public var caption: String?
 
     public init() {}
 
     enum CodingKeys: String, CodingKey {
-        case id, layout, columns, span, slots, style, layoutChosen, freeItems
+        case id, layout, columns, span, slots, style, layoutChosen, freeItems, caption
         /// Before free photos, only text sat on top.
         case texts
     }
@@ -112,6 +117,7 @@ public struct Slide: Codable, Equatable, Sendable, Identifiable {
         slots = try c.decode([Media?].self, forKey: .slots)
         style = try c.decode(SlideStyle.self, forKey: .style)
         layoutChosen = try c.decodeIfPresent(Bool.self, forKey: .layoutChosen) ?? false
+        caption = try c.decodeIfPresent(String.self, forKey: .caption)
         if let items = try c.decodeIfPresent([FreeItem].self, forKey: .freeItems) {
             freeItems = items
         } else {
@@ -129,6 +135,7 @@ public struct Slide: Codable, Equatable, Sendable, Identifiable {
         try c.encode(style, forKey: .style)
         try c.encode(layoutChosen, forKey: .layoutChosen)
         try c.encode(freeItems, forKey: .freeItems)
+        try c.encodeIfPresent(caption, forKey: .caption)
     }
 
     /// The free text boxes, back to front.
