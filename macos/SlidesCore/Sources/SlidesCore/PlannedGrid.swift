@@ -221,7 +221,8 @@ public extension ProjectSummary {
     /// Changes whenever the cover, the first slide, would look different.
     var coverFingerprint: String? {
         struct Cover: Encodable { let slide: Slide; let format: Format }
-        guard let slide = slides.first else { return nil }
+        guard var slide = slides.first else { return nil }
+        slide.caption = nil
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         guard let data = try? encoder.encode(Cover(slide: slide, format: format)) else { return nil }
