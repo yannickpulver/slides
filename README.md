@@ -16,7 +16,7 @@ Slides updates itself through Sparkle. It needs macOS 26 or later.
 
 - Drop photos and videos onto a slide, or click a slot to pick files. While you drag photos, a zone at the bottom of the slide adds them as photo layers instead
 - Photos in a grid of 1 to 6 rows and 1 to 5 columns per slide, or a panorama across 2 to 6 slides
-- Pan and zoom each photo; it always covers its slot
+- Pan and zoom each photo by dragging, or with two fingers on the trackpad; it always covers its slot
 - Trim videos: drag the ends of the strip below the slide or type start and end in seconds; the file itself stays whole
 - Background color or blurred background image, gap and border
 - Film edges: thin film gate in white or black, roll film with edge print, instant film with a wide foot; set width, bottom and color

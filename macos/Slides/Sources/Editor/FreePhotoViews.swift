@@ -14,14 +14,7 @@ extension FreeItemsOverlay {
                     .onChanged { value in
                         let start = begin(photo)
                         guard hypot(value.translation.width, value.translation.height) > 2 else { return }
-                        let outer = start.outerRect
-                        let topLeft = snapped(outer.size, to: CGPoint(
-                            x: outer.minX + value.translation.width / scale,
-                            y: outer.minY + value.translation.height / scale
-                        ))
-                        let x = (topLeft.x + outer.width / 2).rounded()
-                        let y = (topLeft.y + outer.height / 2).rounded()
-                        editor.drag { editor.updatePhoto(photo.id, in: slide.id, "move") { $0.x = x; $0.y = y } }
+                        move(start, by: value.translation)
                     }
                     .onEnded { _ in end() }
             )
@@ -40,6 +33,35 @@ extension FreeItemsOverlay {
                 }
             }
         }
+    }
+
+    /// Two fingers on the trackpad move the selected free photo while the pointer is over it.
+    @ViewBuilder
+    var scrollToMove: some View {
+        if editor.selectedPhoto != nil {
+            ScrollPan(
+                accepts: { point in
+                    editor.selectedPhoto?.contains(CGPoint(x: point.x / scale, y: point.y / scale)) == true
+                },
+                onPan: { _, total in
+                    guard let photo = editor.selectedPhoto else { return }
+                    move(begin(photo), by: total)
+                },
+                onEnd: end
+            )
+        }
+    }
+
+    /// Moves a photo from where it was when the gesture started, by points on screen.
+    private func move(_ start: FreePhoto, by translation: CGSize) {
+        let outer = start.outerRect
+        let topLeft = snapped(outer.size, to: CGPoint(
+            x: outer.minX + translation.width / scale,
+            y: outer.minY + translation.height / scale
+        ))
+        let x = (topLeft.x + outer.width / 2).rounded()
+        let y = (topLeft.y + outer.height / 2).rounded()
+        editor.drag { editor.updatePhoto(start.id, in: slide.id, "move") { $0.x = x; $0.y = y } }
     }
 
     /// Scales the photo by how far the corner moved from its center, so the opposite corner
