@@ -11,11 +11,15 @@ final class EditorModel {
     private(set) var project: Project
     /// `project` for the views around the canvas: the inspector, filmstrip, toolbar and menu bar.
     /// It stays put during a drag on the slide, so they don't lay out again on every step.
-    private(set) var settled: Project
+    private(set) var settled: Project {
+        didSet { showMedia() }
+    }
     let url: URL
     let library: ProjectLibrary
 
-    var selectedSlideID: Slide.ID
+    var selectedSlideID: Slide.ID {
+        didSet { showMedia() }
+    }
     private(set) var importing = 0
     private(set) var exportProgress: Double?
     var exportError: String?
@@ -69,6 +73,16 @@ final class EditorModel {
 
     func mediaURL(_ file: String) -> URL {
         library.mediaURL(file, in: url)
+    }
+
+    /// Tells the media cache what the selected slide and the ones next to it need.
+    func showMedia() {
+        func media(_ slides: some Sequence<Slide>) -> Set<URL> {
+            Set(slides.flatMap { slide in slide.mediaFiles.map(mediaURL) + [slide.style.filmEdge?.url].compactMap(\.self) })
+        }
+        let index = currentIndex
+        let neighbours = [index - 1, index + 1].filter(project.slides.indices.contains).map { project.slides[$0] }
+        MediaCache.shared.show(current: media([currentSlide]), neighbours: media(neighbours))
     }
 
     // MARK: - Edits

@@ -8,12 +8,14 @@ struct FreeItemsDrawing: View {
     let scale: Double
     /// The box being edited, drawn by its text field instead.
     var hiddenText: TextBox.ID?
+    /// Draws photos from their thumbnails.
+    let small: Bool
     let mediaURL: (String) -> URL
 
     var body: some View {
         // Read the photos here, not in the canvas, so the view redraws when a decode lands.
         let images = Dictionary(items.compactMap { item -> (String, CGImage)? in
-            guard case .photo(let photo) = item, let image = MediaCache.shared.image(for: mediaURL(photo.file)) else { return nil }
+            guard case .photo(let photo) = item, let image = MediaCache.shared.image(for: mediaURL(photo.file), small: small) else { return nil }
             return (photo.file, image)
         }, uniquingKeysWith: { first, _ in first })
         Canvas { context, _ in
@@ -84,6 +86,7 @@ struct FreeItemsOverlay: View {
             }
         }
         .frame(width: layout.canvas.width * scale, height: layout.canvas.height * scale, alignment: .topLeading)
+        .background(scrollToMove)
         .coordinateSpace(.named(Self.space))
     }
 

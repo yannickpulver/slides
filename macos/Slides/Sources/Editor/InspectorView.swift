@@ -511,7 +511,7 @@ private struct BackgroundCard: View {
             Row(label: "Image") {
                 HStack(spacing: 8) {
                     if let file = slide.style.backgroundImage,
-                       let image = MediaCache.shared.image(for: editor.mediaURL(file)) {
+                       let image = MediaCache.shared.thumbnail(for: editor.mediaURL(file)) {
                         Image(decorative: image, scale: 1)
                             .resizable()
                             .scaledToFill()

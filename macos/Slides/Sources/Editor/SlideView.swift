@@ -4,7 +4,7 @@ import SwiftUI
 /// Draws one slide with the same geometry as the export.
 ///
 /// `editor` makes it interactive: drops, file pickers, pan and zoom, video playback.
-/// Without it (filmstrip, start screen, neighbours) it only draws.
+/// Without it (filmstrip) it only draws, from thumbnails.
 struct SlideView: View {
     let slide: Slide
     let format: Format
@@ -24,7 +24,7 @@ struct SlideView: View {
             ZStack(alignment: .topLeading) {
                 Rectangle().fill(Color(slide.style.color))
                 if let file = slide.style.backgroundImage {
-                    BackgroundImage(url: mediaURL(file), layout: layout, scale: scale)
+                    BackgroundImage(url: mediaURL(file), layout: layout, scale: scale, small: editor == nil)
                 }
                 ForEach(slide.slots.indices, id: \.self) { index in
                     SlotView(
@@ -61,11 +61,12 @@ struct SlideView: View {
                             tint: tint,
                             rect: rect.scaled(scale),
                             frameHeight: layout.format.longSide * scale,
-                            thickness: (slide.style.filmEdgeThickness ?? edge.width) / edge.width
+                            thickness: (slide.style.filmEdgeThickness ?? edge.width) / edge.width,
+                            small: editor == nil
                         )
                     }
                 }
-                FreeItemsDrawing(items: slide.freeItems, scale: scale, hiddenText: editor?.editingTextID, mediaURL: mediaURL)
+                FreeItemsDrawing(items: slide.freeItems, scale: scale, hiddenText: editor?.editingTextID, small: editor == nil, mediaURL: mediaURL)
                 if editor != nil, slide.isPanorama {
                     PanoramaCuts(layout: layout, scale: scale)
                 }
@@ -96,7 +97,7 @@ struct SlideView: View {
     private var mediaSizes: [Int: CGSize] {
         var sizes: [Int: CGSize] = [:]
         for (index, media) in slide.slots.enumerated() {
-            if let media, let image = MediaCache.shared.image(for: media, at: mediaURL(media.file)) {
+            if let media, let image = MediaCache.shared.image(for: media, at: mediaURL(media.file), small: editor == nil) {
                 sizes[index] = CGSize(width: image.width, height: image.height)
             }
         }
@@ -154,9 +155,10 @@ private struct BackgroundImage: View {
     let url: URL
     let layout: SlideLayout
     let scale: Double
+    let small: Bool
 
     var body: some View {
-        if let image = MediaCache.shared.image(for: url) {
+        if let image = MediaCache.shared.image(for: url, small: small) {
             let rect = layout.backgroundRect(imageSize: CGSize(width: image.width, height: image.height)).scaled(scale)
             ZStack(alignment: .topLeading) {
                 Image(decorative: image, scale: 1)
