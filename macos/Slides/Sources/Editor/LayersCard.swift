@@ -118,7 +118,7 @@ struct LayersCard: View {
         case .text:
             TablerIcon("typography", size: 15).foregroundStyle(.secondary)
         case .photo(let photo):
-            if let image = MediaCache.shared.image(for: editor.mediaURL(photo.file)) {
+            if let image = MediaCache.shared.thumbnail(for: editor.mediaURL(photo.file)) {
                 Image(decorative: image, scale: 1)
                     .resizable()
                     .scaledToFill()

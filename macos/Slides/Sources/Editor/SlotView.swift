@@ -69,8 +69,8 @@ struct SlotView: View {
         // While a trim handle is dragged, the frame under it.
         let scrubbed = editor?.scrubbedFrame(slot: index, in: slide.id)
         let image = scrubbed ?? (media.kind == .video
-            ? MediaCache.shared.image(for: media, at: url)
-            : MediaCache.shared.image(for: url, pixels: shownPixels(media, url: url)))
+            ? MediaCache.shared.image(for: media, at: url, small: !interactive)
+            : interactive ? MediaCache.shared.image(for: url, pixels: shownPixels(media, url: url)) : MediaCache.shared.thumbnail(for: url))
         let size = image.map { CGSize(width: $0.width, height: $0.height) }
         // Visible area in slot-local points.
         let visibleRect = visible.scaled(scale).offsetBy(dx: -slotRect.minX, dy: -slotRect.minY)
@@ -84,6 +84,9 @@ struct SlotView: View {
         let preview = slide.style.showCrop ? size.map { layout.cropPreview(slot: index, mediaSize: $0, crop: media.crop) } : nil
         let photo = preview?.photo.scaled(scale).offsetBy(dx: -origin.x, dy: -origin.y)
         let box = preview?.box.scaled(scale).offsetBy(dx: -origin.x, dy: -origin.y)
+        let croppable = interactive && slide.style.fit == .fill && size != nil
+        // With Show Crop the box follows the pointer, so the photo moves the other way.
+        let panScale = preview.map { -1 / $0.factor } ?? 1
 
         ZStack(alignment: .topLeading) {
             if let image, let photo, let box {
@@ -120,25 +123,46 @@ struct SlotView: View {
         .clipped()
         .contentShape(Rectangle())
         .modifier(CropGestures(
-            enabled: interactive && slide.style.fit == .fill && size != nil,
-            // With Show Crop the box follows the pointer, so the photo moves the other way.
-            panScale: preview.map { -1 / $0.factor } ?? 1,
+            enabled: croppable,
+            panScale: panScale,
             panning: $panning,
             onChange: { update in
                 guard let size else { return }
                 let start = gestureStart ?? media.crop
                 if gestureStart == nil { gestureStart = start }
                 var crop = SlideLayout.clampedCrop(update(start, visibleRect.size), in: visible, mediaSize: size)
-                if panning {
-                    // Snaps the photo center onto the slot's center lines within a few points.
-                    let factor = preview?.factor ?? 1
-                    if abs(crop.x * visibleRect.width * factor) < 5 { crop.x = 0 }
-                    if abs(crop.y * visibleRect.height * factor) < 5 { crop.y = 0 }
-                }
+                if panning { crop = centered(crop, in: visibleRect.size, factor: preview?.factor ?? 1) }
                 editor?.drag { editor?.setCrop(crop, slot: index, in: slide.id) }
             },
             onEnd: { gestureStart = nil }
         ))
+        .background {
+            if croppable {
+                ScrollPan(
+                    accepts: { point in
+                        // A selected free photo under the pointer takes the scroll, and so does another gesture already going on.
+                        let canvasPoint = CGPoint(x: (point.x + origin.x) / scale, y: (point.y + origin.y) / scale)
+                        return gestureStart == nil && editor?.selectedPhoto?.contains(canvasPoint) != true
+                    },
+                    onPan: { delta, _ in
+                        guard let size else { return }
+                        var crop = gestureStart ?? media.crop
+                        crop.x += delta.width * panScale / max(visibleRect.width, 1)
+                        crop.y += delta.height * panScale / max(visibleRect.height, 1)
+                        crop = SlideLayout.clampedCrop(crop, in: visible, mediaSize: size)
+                        // Goes on from the clamped crop, so turning back at the photo's edge moves it right away.
+                        gestureStart = crop
+                        panning = true
+                        let snapped = centered(crop, in: visibleRect.size, factor: preview?.factor ?? 1)
+                        editor?.drag { editor?.setCrop(snapped, slot: index, in: slide.id) }
+                    },
+                    onEnd: {
+                        panning = false
+                        gestureStart = nil
+                    }
+                )
+            }
+        }
         .modifier(RotateGestures(
             enabled: interactive && size != nil,
             onChange: { degrees in
@@ -208,6 +232,14 @@ struct SlotView: View {
             )
             .frame(width: slotRect.width, height: slotRect.height, alignment: .topTrailing)
         }
+    }
+
+    /// Snaps the photo center onto the slot's center lines within a few points.
+    private func centered(_ crop: Crop, in size: CGSize, factor: Double) -> Crop {
+        var crop = crop
+        if abs(crop.x * size.width * factor) < 5 { crop.x = 0 }
+        if abs(crop.y * size.height * factor) < 5 { crop.y = 0 }
+        return crop
     }
 
     /// Sets the angle from the one at gesture start. In fill the pan is clamped again, so the photo keeps covering the slot.
@@ -557,9 +589,11 @@ struct FilmEdgeImage: View {
     let frameHeight: Double
     /// 1 is the mask's own thickness.
     let thickness: Double
+    let small: Bool
 
     var body: some View {
-        if let url = edge.url, let image = MediaCache.shared.image(for: url, pixels: frameHeight * max(thickness, 1) * displayScale) {
+        if let url = edge.url,
+           let image = small ? MediaCache.shared.thumbnail(for: url) : MediaCache.shared.image(for: url, pixels: frameHeight * max(thickness, 1) * displayScale) {
             let pieces = FilmEdge.pieces(maskSize: CGSize(width: image.width, height: image.height), in: rect, frameHeight: frameHeight, thickness: thickness)
             ZStack(alignment: .topLeading) {
                 ForEach(pieces.indices, id: \.self) { index in

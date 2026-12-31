@@ -127,8 +127,13 @@ extension Project {
 
     /// Every media file the project uses, for cleanup and export.
     public var mediaFiles: Set<String> {
-        Set(slides.flatMap { slide in
-            slide.slots.compactMap { $0?.file } + slide.freePhotos.map(\.file) + [slide.style.backgroundImage].compactMap(\.self)
-        })
+        Set(slides.flatMap(\.mediaFiles))
+    }
+}
+
+extension Slide {
+    /// The slide's photos and videos: slots, free photos and the background image.
+    public var mediaFiles: [String] {
+        slots.compactMap { $0?.file } + freePhotos.map(\.file) + [style.backgroundImage].compactMap(\.self)
     }
 }

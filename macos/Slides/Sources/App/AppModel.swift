@@ -16,7 +16,13 @@ final class AppModel {
     /// Projects scheduled on Instagram. They move to Posted once their post is out.
     private(set) var schedule = PostSchedule(dates: AppModel.savedSchedule)
     private(set) var projects: [ProjectSummary] = []
-    private(set) var editor: EditorModel?
+    private(set) var editor: EditorModel? {
+        didSet {
+            guard editor !== oldValue else { return }
+            MediaCache.shared.clear()
+            editor?.showMedia()
+        }
+    }
     @ObservationIgnored private var mcp: MCPServer?
 
     init(library: ProjectLibrary = AppModel.defaultLibrary) {
