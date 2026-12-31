@@ -89,12 +89,6 @@ struct SlideView: View {
                 }
                 if !hit { editor.selectFreeItem(nil) }
             }, isEnabled: editor != nil)
-            // Outside the clipping, so an end on the slide's edge shows whole.
-            .overlay(alignment: .topLeading) {
-                if let editor, let gradient = editor.selectedGradient {
-                    GradientHandles(editor: editor, slide: slide, gradient: gradient, canvas: layout.canvas, scale: scale)
-                }
-            }
         }
     }
 

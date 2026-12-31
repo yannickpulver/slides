@@ -23,7 +23,7 @@ Slides updates itself through Sparkle. It needs macOS 26 or later.
 - Free text like in Figma: press T and click (or drag for a wrapping width), move with snapping, double-click to edit, drag a corner to scale, just outside a corner to rotate (⇧ snaps to 15°), ⌥-drag or ⌘C / ⌘V to copy, set opacity; any installed font, recent ones on top
 - Photo layers anywhere on a slide, shown whole: move, resize from the corners, rotate, add a photo frame; stack them with the text (⌥⌘[ / ⌥⌘])
 - Text, photos and gradients are layers: drag them in the layer list to change what covers what
-- Gradients between photo and text, linear or radial: drag the two ends on the slide, pick color and opacity for each
+- Gradients between photo and text, linear or radial: drag the two ends on or next to the slide, pick color and opacity for each
 - Start screen as a grid of covers or as a filmstrip: one row per project with all its slides; click a slide to open the project there
 - Right-click any slide (canvas, filmstrip, start screen) to copy it as PNG
 - A caption for the post, or one per slide, with a character count and a copy button

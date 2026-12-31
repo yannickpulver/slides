@@ -132,7 +132,7 @@ struct SlidesTools {
     private static let gradientArg = integer("Gradient number on the slide, 1 = first (see gradients in get_project).")
     private static let gradientProperties: [String: [String: Any]] = [
         "shape": enumeration(FreeGradient.Shape.allCases.map(\.rawValue), "linear (default): straight from start to end. radial: from the start (center) outward in a circle through the end."),
-        "start_x": number("Start in 1x pixels from the slide's left. Both ends stay on the canvas."),
+        "start_x": number("Start in 1x pixels from the slide's left. Both ends can lie outside the slide, up to one slide width or height away."),
         "start_y": number("Start in 1x pixels from the slide's top."),
         "start_color": string("Hex color at the start, e.g. #000000."),
         "start_opacity": number("Opacity at the start in %, 0...100."),
