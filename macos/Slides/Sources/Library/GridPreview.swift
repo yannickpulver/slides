@@ -356,7 +356,7 @@ private struct PinnedPostsSheet: View {
         .padding(20)
         .frame(width: 380)
         .onAppear {
-            let current = instagram.pinned.map { "https://www.instagram.com/p/\($0.shortcode)/" }
+            let current = instagram.pinned.map(\.link)
             links = (0..<Instagram.maxPinned).map { current.indices.contains($0) ? current[$0] : "" }
         }
     }

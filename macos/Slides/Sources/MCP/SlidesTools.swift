@@ -19,7 +19,9 @@ struct SlidesTools {
     Free text, free photos and gradients share one back-to-front order (order in get_project); arrange moves an item in it. \
     Most tools need an open project: call open_project or create_project first. \
     Use render_slide to see the result. \
-    schedule_project notes when Instagram publishes a project; it doesn't post anything itself.
+    schedule_project notes when Instagram publishes a project; it doesn't post anything itself. \
+    The Instagram grid (get_grid) shows planned tiles before the latest posts: projects, images added in Gridline and placeholders. \
+    It syncs with Gridline, and undo doesn't cover it.
     """
 
     // MARK: - Definitions
@@ -38,7 +40,25 @@ struct SlidesTools {
             "account": string("Instagram username it's scheduled on. Fails if Slides is signed in to another one, whose grid this isn't."),
         ], required: ["project", "date"]),
         tool("unschedule_project", "Notes that a project is no longer scheduled on Instagram. It stays on the grid.", ["project": projectArg], required: ["project"]),
-        tool("get_project", "The open project: name, caption, format, selected slide and every slide with its photos, style and own caption. captionMode says which captions count: the project's (one) or the slides' (per_slide).", readOnly: true),
+        tool("set_posted", "Marks a project as posted, which also takes it off the grid and drops its post date, or as not posted.", [
+            "project": projectArg,
+            "posted": ["type": "boolean", "description": "true: it's on Instagram. false: it isn't."],
+        ], required: ["project", "posted"]),
+        tool("get_grid", "The Instagram grid: the planned tiles, top first, and the links of the pinned posts, which show before them. The latest posts come after.", readOnly: true),
+        tool("add_to_grid", "Puts a project on the Instagram grid, or moves it there. On a placeholder or an image it takes that tile's place; on another project it goes in front. Without tile a new one goes on top, or where its post date puts it.", [
+            "project": projectArg,
+            "tile": string("Tile id from get_grid to put it on."),
+        ], required: ["project"]),
+        tool("add_placeholder", "Adds an empty tile on top of the Instagram grid, for a post that isn't made yet."),
+        tool("move_on_grid", "Moves a planned tile on the Instagram grid; the others slide aside.", [
+            "tile": tileArg,
+            "to": integer("Position the tile ends up at among the planned ones, 1 = first."),
+        ], required: ["tile", "to"]),
+        tool("remove_from_grid", "Takes a planned tile off the Instagram grid, also in Gridline. A project itself stays, with its post date.", ["tile": tileArg], required: ["tile"]),
+        tool("set_pinned_posts", "Sets which posts are pinned on the Instagram profile, so the grid shows them first. Doesn't pin anything on Instagram. Replaces the ones set before.", [
+            "links": ["type": "array", "items": ["type": "string"], "description": "Links of the pinned posts in order, like https://www.instagram.com/p/ABC123/, up to \(Instagram.maxPinned). Empty for none."],
+        ], required: ["links"]),
+        tool("get_project", "The open project: name, caption, format, selected slide and every slide with its photos, style and own caption. captionMode says which captions count: the project's (one) or the slides' (per_slide). info holds what is known about a photo: date taken (the camera's clock), camera, lens, exposure and origin, the file it was imported from. Only this tool returns info.", readOnly: true),
         tool("update_project", "Renames the open project, changes its format or sets the post caption, one for the post or one per slide.", [
             "name": string("New name."),
             "caption": string("Caption for the post (Instagram allows \(Project.maxCaption) characters). \"\" clears it."),
@@ -49,6 +69,7 @@ struct SlidesTools {
         tool("add_slide", "Adds an empty slide and selects it.", [
             "after": integer("Slide number to insert after. Default: the selected slide."),
         ]),
+        tool("duplicate_slide", "Puts a copy of a slide, with everything on it, right after it and selects the copy.", ["slide": slideArg]),
         tool("delete_slide", "Deletes a slide. The last slide can't be deleted.", ["slide": slideArg]),
         tool("move_slide", "Moves a slide to a new position.", [
             "slide": slideArg,
@@ -78,6 +99,11 @@ struct SlidesTools {
             "slot": integer("Slot to start at, 1 = top. Replaces what's there. Default: the first empty slot."),
         ], required: ["paths"]),
         tool("remove_media", "Empties a slot.", ["slide": slideArg, "slot": slotArg], required: ["slot"]),
+        tool("move_media", "Moves a photo or video to another slot of the same slide, with its crop and trim. The ones in between move up by one; next to each other, the two swap.", [
+            "slide": slideArg,
+            "slot": slotArg,
+            "to": integer("Slot it ends up in, 1 = top."),
+        ], required: ["slot", "to"]),
         tool("set_crop", "Pans, zooms and rotates a photo in its slot. Pan and zoom need fit: fill; rotation works in both fits. Missing values stay as they are.", [
             "slide": slideArg,
             "slot": slotArg,
@@ -124,6 +150,7 @@ struct SlidesTools {
     ]
 
     private static let projectArg = string("Project id or exact name (see list_projects).")
+    private static let tileArg = string("Tile id (see get_grid).")
     private static let slideArg = integer("Slide number, 1 = first. Default: the selected slide.")
     private static let slotArg = integer("Slot number, 1 = top.")
     private static let boxArg = integer("Text box number on the slide, 1 = first (see texts in get_project).")
@@ -187,17 +214,24 @@ struct SlidesTools {
 
     /// Runs a tool and returns its MCP content blocks. Each call is one undo step.
     func call(_ name: String, _ args: Arguments) async throws -> [[String: Any]] {
-        // AppKit closes the open undo group after each event. Calls come without one, so all of
-        // them would undo as one step; a no-op event after each call marks where it ends.
-        defer {
-            if let event = NSEvent.otherEvent(
-                with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0,
-                windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0
-            ) {
-                NSApp.postEvent(event, atStart: false)
-            }
-        }
-        return try await perform(name, args)
+        let result: Result<[[String: Any]], Error>
+        do { result = .success(try await perform(name, args)) } catch { result = .failure(error) }
+        await closeUndoGroup()
+        return try result.get()
+    }
+
+    /// AppKit closes the open undo group after each event, but calls come without one. A no-op event makes it do so.
+    /// The reply waits for that, or the next call could land in the same group and undo together with this one.
+    /// Closing the group by hand crashes: AppKit still closes it once more.
+    private func closeUndoGroup() async {
+        guard let manager = app.editor?.undoManager, manager.groupingLevel > 0, let event = NSEvent.otherEvent(
+            with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0
+        ) else { return }
+        NSApp.postEvent(event, atStart: false)
+        // An open menu or a drag can hold events back, so it doesn't wait forever.
+        let deadline = ContinuousClock.now + .seconds(1)
+        while manager.groupingLevel > 0, ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(2)) }
     }
 
     private func perform(_ name: String, _ args: Arguments) async throws -> [[String: Any]] {
@@ -257,8 +291,64 @@ struct SlidesTools {
             app.schedule(summary, at: nil)
             return text("\"\(summary.name)\" is no longer scheduled.")
 
+        case "set_posted":
+            let summary = try project(args)
+            guard let posted = args.bool("posted") else { throw ToolError("posted must be true or false.") }
+            if app.postedIDs.contains(summary.id) != posted { app.togglePosted(summary) }
+            return text("\"\(summary.name)\" is marked as \(posted ? "posted" : "not posted").")
+
+        case "get_grid":
+            app.refresh()
+            return try gridState()
+
+        case "add_to_grid":
+            try requireSignIn()
+            let summary = try project(args)
+            let tile = try args.has("tile") ? tile(args) : nil
+            guard !app.postedIDs.contains(summary.id) else {
+                throw ToolError("\"\(summary.name)\" is already posted. Call set_posted with false first.")
+            }
+            if let tile {
+                app.plan.change { $0.place(project: summary.id, on: tile.id) }
+            } else if !app.plan.grid.projects.contains(summary.id) {
+                app.toggleGrid(summary)
+            }
+            return try gridState()
+
+        case "add_placeholder":
+            try requireSignIn()
+            app.plan.change { $0.addPlaceholder() }
+            return try gridState()
+
+        case "move_on_grid":
+            let tile = try tile(args)
+            let tiles = app.plan.grid.visible
+            guard let to = args.int("to"), tiles.indices.contains(to - 1) else { throw ToolError("to must be 1...\(tiles.count).") }
+            app.plan.change { $0.move(tile.id, to: tiles[to - 1].id) }
+            return try gridState()
+
+        case "remove_from_grid":
+            let tile = try tile(args)
+            app.plan.change { $0.remove(tile.id) }
+            return try gridState()
+
+        case "set_pinned_posts":
+            try requireSignIn()
+            guard let links = args.strings("links"), links.count <= Instagram.maxPinned else {
+                throw ToolError("links must be a list of up to \(Instagram.maxPinned) links.")
+            }
+            if let bad = links.first(where: { Instagram.shortcode(of: $0) == nil }) { throw ToolError("\(bad) isn't a link to a post.") }
+            guard let missing = await app.instagram.setPinned(links: links) else {
+                throw ToolError("Couldn't look up the posts on Instagram, so the pinned posts stay as they are.")
+            }
+            var state = try gridState()
+            if missing > 0 {
+                state.insert(["type": "text", "text": "\(missing) of \(links.count) posts aren't on the signed-in account, so they're left out."], at: 0)
+            }
+            return state
+
         case "get_project":
-            return try projectState()
+            return try projectState(info: true)
 
         case "update_project":
             let editor = try editor()
@@ -282,6 +372,11 @@ struct SlidesTools {
             let editor = try editor()
             if args.has("after") { editor.select(try slideID(args, key: "after", in: editor)) }
             editor.addSlide()
+            return try projectState()
+
+        case "duplicate_slide":
+            let editor = try editor()
+            editor.duplicateSlide(try slideID(args, in: editor))
             return try projectState()
 
         case "delete_slide":
@@ -320,6 +415,16 @@ struct SlidesTools {
             let editor = try editor()
             let id = try slideID(args, in: editor)
             editor.removeMedia(slot: try slotIndex(args.int("slot"), in: editor.slide(id)), in: id)
+            return try projectState()
+
+        case "move_media":
+            let editor = try editor()
+            let id = try slideID(args, in: editor)
+            let slide = editor.slide(id)
+            let from = try slotIndex(args.int("slot"), in: slide)
+            let to = try slotIndex(args.int("to"), key: "to", in: slide)
+            guard slide.slots[from] != nil else { throw ToolError("Slot \(from + 1) is empty.") }
+            editor.moveMedia(from: from, to: to, in: id)
             return try projectState()
 
         case "set_crop":
@@ -578,6 +683,22 @@ struct SlidesTools {
         return summary
     }
 
+    /// The grid only shows once Instagram is connected, so it can't be planned before either.
+    private func requireSignIn() throws {
+        guard app.instagram.status == .signedIn else {
+            throw ToolError("Slides isn't signed in to Instagram. The user can sign in on the start screen's Instagram grid.")
+        }
+    }
+
+    private func tile(_ args: Arguments) throws -> PlannedTile {
+        try requireSignIn()
+        let key = args.string("tile") ?? ""
+        guard let tile = app.plan.grid.visible.first(where: { $0.id.uuidString.caseInsensitiveCompare(key) == .orderedSame }) else {
+            throw ToolError("No tile \(key) on the grid. Call get_grid.")
+        }
+        return tile
+    }
+
     private func slideID(_ args: Arguments, key: String = "slide", in editor: EditorModel) throws -> Slide.ID {
         guard let number = args.int(key) else { return editor.selectedSlideID }
         guard editor.project.slides.indices.contains(number - 1) else {
@@ -714,9 +835,9 @@ struct SlidesTools {
         date.formatted(Date.ISO8601FormatStyle(timeZone: .current))
     }
 
-    private func slotIndex(_ number: Int?, in slide: Slide) throws -> Int {
+    private func slotIndex(_ number: Int?, key: String = "slot", in slide: Slide) throws -> Int {
         guard let number, slide.slots.indices.contains(number - 1) else {
-            throw ToolError("slot must be 1...\(slide.slots.count) for this slide's layout.")
+            throw ToolError("\(key) must be 1...\(slide.slots.count) for this slide's layout.")
         }
         return number - 1
     }
@@ -729,9 +850,52 @@ struct SlidesTools {
 
     // MARK: - Output
 
-    private func projectState() throws -> [[String: Any]] {
+    private func gridState() throws -> [[String: Any]] {
+        try requireSignIn()
+        let projects = Dictionary(app.projects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return json([
+            "account": app.instagram.account?.username ?? NSNull(),
+            "syncedWithGridline": app.plan.linked,
+            "error": app.instagram.error ?? app.plan.error ?? NSNull(),
+            "pinned": app.instagram.pinned.map(\.link),
+            "planned": app.plan.grid.visible.enumerated().map { index, tile -> [String: Any] in
+                var item: [String: Any] = ["position": index + 1, "tile": tile.id.uuidString]
+                if let project = tile.project.flatMap({ projects[$0] }) {
+                    item["kind"] = "project"
+                    item["project"] = project.id.uuidString
+                    item["name"] = project.name
+                    item["scheduled"] = app.schedule.dates[project.id].map(Self.local) ?? NSNull()
+                } else if let url = tile.url {
+                    item["kind"] = "image"
+                    item["url"] = url
+                } else {
+                    item["kind"] = "placeholder"
+                }
+                return item
+            },
+        ] as [String: Any])
+    }
+
+    /// What a photo's file says and where it came from, as far as known.
+    private static func info(of file: URL, origin: String?) -> [String: Any] {
+        let camera = MediaCache.shared.camera(for: file)
+        var info: [String: Any] = [:]
+        // Without a time zone: it's the camera's clock.
+        info["taken"] = camera.taken?.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false))
+        info["camera"] = camera.camera
+        info["lens"] = camera.lens
+        if !camera.exposure.isEmpty { info["exposure"] = camera.exposure }
+        info["origin"] = origin
+        return info
+    }
+
+    /// `info` adds what the photos' files say, which edits leave out to keep replies short.
+    private func projectState(info: Bool = false) throws -> [[String: Any]] {
         let editor = try editor()
         let project = editor.project
+        func withInfo(_ item: [String: Any], file: String, origin: String?) -> [String: Any] {
+            info ? item.merging(["info": Self.info(of: editor.mediaURL(file), origin: origin)]) { a, _ in a } : item
+        }
         return json([
             "id": project.id.uuidString,
             "name": project.name,
@@ -751,12 +915,12 @@ struct SlidesTools {
                     "caption": slide.caption ?? "",
                     "slots": slide.slots.map { media -> Any in
                         guard let media else { return NSNull() }
-                        return [
+                        return withInfo([
                             "file": media.file,
                             "kind": media.kind.rawValue,
                             "crop": ["x": media.crop.x, "y": media.crop.y, "zoom": media.crop.zoom, "angle": media.crop.angle],
                             "trim": media.trim.map { ["start": $0.start, "end": $0.end] } ?? NSNull(),
-                        ] as [String: Any]
+                        ], file: media.file, origin: media.origin)
                     },
                     "style": [
                         "fit": slide.style.fit.rawValue,
@@ -790,7 +954,7 @@ struct SlidesTools {
                         ] as [String: Any]
                     },
                     "freePhotos": slide.freePhotos.enumerated().map { index, photo in
-                        [
+                        withInfo([
                             "photo": index + 1,
                             "file": photo.file,
                             "x": photo.x,
@@ -799,7 +963,7 @@ struct SlidesTools {
                             "height": photo.height,
                             "angle": photo.angle,
                             "frame": photo.frame.map { ["color": $0.color.hex, "width": $0.width] as [String: Any] } ?? "none",
-                        ] as [String: Any]
+                        ], file: photo.file, origin: photo.origin)
                     },
                     "texts": slide.texts.enumerated().map { index, box in
                         let size = TextRenderer.size(of: box)

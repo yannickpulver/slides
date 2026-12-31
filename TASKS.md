@@ -144,3 +144,10 @@ No migration of old projects.
 - [x] Ends can go next to the slide, up to one slide size away; past the window's area they stay at its edge
 - [x] Layers card on top of the inspector: all free items front to back, click to select, drag to reorder, + to add; replaces the Free Photos and Gradients cards and the order buttons
 - [ ] Dragging layers checked by hand
+
+## MCP: tools that were missing
+- [x] duplicate_slide, move_media
+- [x] get_project returns date taken, camera, lens, exposure and source file per photo
+- [x] Instagram grid: get_grid, add_to_grid, add_placeholder, move_on_grid, remove_from_grid, set_pinned_posts
+- [x] set_posted
+- [x] Calls in quick succession undo one by one (were sometimes merged into one step)

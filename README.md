@@ -37,7 +37,7 @@ Slides updates itself through Sparkle. It needs macOS 26 or later.
 
 ## MCP
 
-While Slides runs, agents like Claude Code can control it over MCP: open and create projects, add photos and text, trim videos, change layouts and styles, render slides, export, and note when a project is scheduled on Instagram. Edits show up live and undo with ⌘Z.
+While Slides runs, agents like Claude Code can control it over MCP: open and create projects, add photos and text, trim videos, change layouts and styles, render slides, export, plan the Instagram grid, and note when a project is scheduled or posted. Edits to a project show up live and undo with ⌘Z.
 
 ```sh
 claude mcp add --transport http slides http://127.0.0.1:47100/mcp

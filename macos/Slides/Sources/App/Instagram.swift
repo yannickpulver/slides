@@ -26,6 +26,8 @@ final class Instagram {
     struct PinnedPost: Codable, Equatable {
         let shortcode: String
         let mediaID: String
+
+        var link: String { "https://www.instagram.com/p/\(shortcode)/" }
     }
 
     /// Instagram pins up to 3 posts.
@@ -143,9 +145,9 @@ final class Instagram {
     }
 
     /// Finds the posts behind these links among the account's posts, keeps them as pinned and reloads.
-    /// Returns how many links matched no post.
+    /// Returns how many links matched no post, or nil when they couldn't be looked up and nothing changed.
     @discardableResult
-    func setPinned(links: [String]) async -> Int {
+    func setPinned(links: [String]) async -> Int? {
         var shortcodes: [String] = []
         for code in links.compactMap(Self.shortcode(of:)) where !shortcodes.contains(code) && shortcodes.count < Self.maxPinned {
             shortcodes.append(code)
@@ -158,7 +160,7 @@ final class Instagram {
             guard let ids else {
                 // Saving none would unpin them on every device.
                 error = "Couldn't look up the pinned posts. Please try again."
-                return shortcodes.count
+                return nil
             }
             found = shortcodes.compactMap { code in ids[code].map { PinnedPost(shortcode: code, mediaID: $0) } }
         }
