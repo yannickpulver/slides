@@ -85,8 +85,9 @@ struct FreePhotoTests {
         var project = Project(name: "Test")
         project.slides[0].choose(.single, span: 3)
         let id = project.slides[0].addFreePhoto(FreePhoto(file: "a", x: 2000, y: 500, width: 200, aspect: 1))
+        let before = project
         project.slides[0].choose(.single, span: 2)
-        project.keepFreeItemsOnCanvas()
+        project.keepFreeItemsOnCanvas(after: before)
         let photo = project.slides[0].freePhotos.first { $0.id == id }!
         #expect(photo.x == project.format.width * 2)
         #expect(photo.y == 500)

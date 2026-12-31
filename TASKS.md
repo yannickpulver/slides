@@ -141,5 +141,6 @@ No migration of old projects.
 - [x] Editor: two ends and a line on the slide, inspector cards, arrows, ⌫, Esc, order
 - [x] MCP: add_gradient, update_gradient, remove_gradient
 - [ ] Dragging the ends on the slide checked by hand
+- [x] Ends can go next to the slide, up to one slide size away; past the window's area they stay at its edge
 - [x] Layers card on top of the inspector: all free items front to back, click to select, drag to reorder, + to add; replaces the Free Photos and Gradients cards and the order buttons
 - [ ] Dragging layers checked by hand

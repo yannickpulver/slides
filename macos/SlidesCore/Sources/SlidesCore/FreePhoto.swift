@@ -125,8 +125,8 @@ public enum FreeItem: Codable, Equatable, Sendable, Identifiable {
         }
     }
 
-    /// Moves an item whose middle left `canvas` back to its edge. A gradient gets both its ends back.
-    mutating func keep(in canvas: CGRect) {
+    /// Moves an item whose middle left `canvas` back to its edge. A gradient's ends can be further out, see `FreeGradient.keep`.
+    mutating func keep(in canvas: CGRect, previous: CGRect) {
         switch self {
         case .text(var box):
             let rect = TextRenderer.rect(of: box)
@@ -138,7 +138,7 @@ public enum FreeItem: Codable, Equatable, Sendable, Identifiable {
             photo.y = clamp(photo.y, canvas.minY, canvas.maxY)
             self = .photo(photo)
         case .gradient(var gradient):
-            gradient.keep(in: canvas)
+            gradient.keep(in: canvas, previous: previous)
             self = .gradient(gradient)
         }
     }
@@ -205,18 +205,19 @@ extension Slide {
     }
 
     /// Moves free items whose middle left `canvas` back to its edge, so none gets lost
-    /// when a panorama gets shorter or the format narrower.
-    public mutating func keepFreeItems(in canvas: CGRect) {
-        for index in freeItems.indices { freeItems[index].keep(in: canvas) }
+    /// when a panorama gets shorter or the format narrower. `previous` is the canvas before that.
+    public mutating func keepFreeItems(in canvas: CGRect, previous: CGRect) {
+        for index in freeItems.indices { freeItems[index].keep(in: canvas, previous: previous) }
     }
 }
 
 extension Project {
-    /// Keeps every slide's free items on its canvas, see `Slide.keepFreeItems(in:)`.
-    public mutating func keepFreeItemsOnCanvas() {
+    /// Keeps every slide's free items on its canvas after an edit of `before`, see `Slide.keepFreeItems(in:previous:)`.
+    public mutating func keepFreeItemsOnCanvas(after before: Project) {
         for index in slides.indices {
             let canvas = SlideLayout(slide: slides[index], format: format).canvas
-            slides[index].keepFreeItems(in: canvas)
+            let previous = before.index(of: slides[index].id).map { SlideLayout(slide: before.slides[$0], format: before.format).canvas }
+            slides[index].keepFreeItems(in: canvas, previous: previous ?? canvas)
         }
     }
 }

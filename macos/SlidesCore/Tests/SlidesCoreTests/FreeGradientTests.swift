@@ -68,16 +68,35 @@ struct FreeGradientTests {
         #expect(project.slides[project.index(of: copy)!].gradients[0].id != id)
     }
 
-    @Test func endsStayOnTheCanvas() {
+    @Test func endsOnTheCanvasStayOnItInALowerFormat() {
         var project = Project(name: "Test")
         project.slides[0].addGradient(FreeGradient(in: CGRect(x: 0, y: 0, width: 768, height: 1024)))
+        let before = project
         project.format = .landscape4x3
-        project.keepFreeItemsOnCanvas()
+        project.keepFreeItemsOnCanvas(after: before)
         #expect(project.slides[0].gradients[0].start.y == project.format.height)
+    }
+
+    @Test func endsCanLieNextToTheCanvas() {
+        var project = Project(name: "Test")
+        let id = project.slides[0].addGradient(FreeGradient(start: .init(x: -200, y: 1400, opacity: 100), end: .init(x: 384, y: 5000, opacity: 0)))
+        project.keepFreeItemsOnCanvas(after: project)
+        let kept = project.slides[0].gradients.first { $0.id == id }!
+        #expect(kept.start.point == CGPoint(x: -200, y: 1400))
+        #expect(kept.end.point == CGPoint(x: 384, y: 2048))
 
         var moved = gradient()
-        moved.move(dx: 0, dy: 1000, in: CGRect(x: 0, y: 0, width: 768, height: 1024))
-        #expect(moved.start.y == 1024 && moved.end.y == 624)
+        moved.move(dx: 0, dy: 5000, in: CGRect(x: 0, y: 0, width: 768, height: 1024))
+        #expect(moved.start.y == 2048 && moved.end.y == 1648)
+    }
+
+    @Test func startBelowTheSlideShowsOnlyTheRestOfTheFade() {
+        var slide = Slide()
+        slide.addGradient(FreeGradient(start: .init(x: 384, y: 1424, opacity: 100), end: .init(x: 384, y: 624, opacity: 0)))
+        let image = render(slide)
+        // The bottom edge is half way.
+        #expect((120...135).contains(image.pixel(x: 384, y: 1023).r))
+        #expect(image.pixel(x: 384, y: 600) == (255, 255, 255))
     }
 
     @Test func endsOnTheSameSpotStillDraw() {

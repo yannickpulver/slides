@@ -79,7 +79,7 @@ final class EditorModel {
         let before = project
         change(&project)
         // A shorter panorama or a narrower format must not lose free text or photos off the side.
-        project.keepFreeItemsOnCanvas()
+        project.keepFreeItemsOnCanvas(after: before)
         guard project != before else { return }
         let now = Date()
         let merges = key != nil && lastEdit?.key == key && now.timeIntervalSince(lastEdit!.time) < 1

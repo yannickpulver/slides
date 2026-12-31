@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// A soft blend between two colors over the whole canvas, usually from a color to nothing, so text on a photo stays readable.
-/// Its two ends sit anywhere on the canvas and set where it starts, how long it is and which way it runs.
+/// Its two ends set where it starts, how long it is and which way it runs. They can sit next to the canvas, see `reach`.
 public struct FreeGradient: Codable, Equatable, Sendable, Identifiable {
     public enum Shape: String, Codable, CaseIterable, Sendable {
         /// Runs straight from start to end.
@@ -53,21 +53,32 @@ public struct FreeGradient: Codable, Equatable, Sendable, Identifiable {
         swap(&start.opacity, &end.opacity)
     }
 
-    /// Moves both ends by the same amount, as far as both stay on `canvas`.
+    /// How far the ends can go: one canvas further on each side.
+    public static func reach(of canvas: CGRect) -> CGRect {
+        canvas.insetBy(dx: -canvas.width, dy: -canvas.height)
+    }
+
+    /// Moves both ends by the same amount, as far as both stay within reach of `canvas`.
     public mutating func move(dx: Double, dy: Double, in canvas: CGRect) {
-        let dx = clamp(dx, canvas.minX - min(start.x, end.x), canvas.maxX - max(start.x, end.x))
-        let dy = clamp(dy, canvas.minY - min(start.y, end.y), canvas.maxY - max(start.y, end.y))
+        let reach = Self.reach(of: canvas)
+        let dx = clamp(dx, reach.minX - min(start.x, end.x), reach.maxX - max(start.x, end.x))
+        let dy = clamp(dy, reach.minY - min(start.y, end.y), reach.maxY - max(start.y, end.y))
         start.x += dx
         end.x += dx
         start.y += dy
         end.y += dy
     }
 
-    /// Puts each end that left `canvas` on its edge, so both can always be grabbed.
-    mutating func keep(in canvas: CGRect) {
+    /// Keeps both ends within reach of `canvas`. An end that was on the canvas while it was still `previous`
+    /// stays on it, so a gradient at the bottom is still there in a lower format.
+    mutating func keep(in canvas: CGRect, previous: CGRect) {
         for stop in [\FreeGradient.start, \.end] {
-            self[keyPath: stop].x = clamp(self[keyPath: stop].x, canvas.minX, canvas.maxX)
-            self[keyPath: stop].y = clamp(self[keyPath: stop].y, canvas.minY, canvas.maxY)
+            let point = self[keyPath: stop].point
+            // Not `contains`: that leaves out the right and bottom edge.
+            let wasOn = point.x >= previous.minX && point.x <= previous.maxX && point.y >= previous.minY && point.y <= previous.maxY
+            let limit = wasOn ? canvas : Self.reach(of: canvas)
+            self[keyPath: stop].x = clamp(point.x, limit.minX, limit.maxX)
+            self[keyPath: stop].y = clamp(point.y, limit.minY, limit.maxY)
         }
     }
 

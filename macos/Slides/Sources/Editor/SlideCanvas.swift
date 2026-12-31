@@ -41,6 +41,19 @@ struct SlideCanvas: View {
                         .frame(width: size.width)
                         .position(x: proxy.size.width / 2, y: centerY + size.height / 2 + trimGap + TrimBar.height / 2)
                 }
+                // Over the whole area, so the ends can go next to the slide.
+                if let gradient = editor.selectedGradient {
+                    GradientHandles(
+                        editor: editor,
+                        slide: slide,
+                        gradient: gradient,
+                        canvas: CGRect(x: 0, y: 0, width: format.width * Double(slide.span), height: format.height),
+                        scale: scale,
+                        origin: frame.origin,
+                        area: proxy.size
+                    )
+                    .id(gradient.id)
+                }
                 if dropTarget != nil, draggingPhotos {
                     FreePhotoDropZone(targeted: dropTarget == .freePhoto)
                         .frame(width: zone.width, height: zone.height)

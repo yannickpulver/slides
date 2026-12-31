@@ -869,7 +869,7 @@ private struct GradientCard: View {
             }
             .controlSize(.small)
             .help("Swap the colors of the two ends")
-            Text("Drag the two dots on the slide to place it.")
+            Text("Drag the two dots on or next to the slide to place it.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
