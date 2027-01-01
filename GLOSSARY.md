@@ -35,6 +35,10 @@ _Avoid_: Cut (that's a panorama's), clip, crop
 A still image placed anywhere on a slide's canvas, like free text. Always shown whole, keeps its aspect ratio, and can be moved, resized, rotated and given a photo frame. Shares one back-to-front order with free text, above the slot photos. The code and the MCP tools call it `FreePhoto` / `free_photo`.
 _Avoid_: Free photo, sticker, floating image
 
+**Profile**:
+One Instagram account in Slides, with its own projects, grid, pinned posts and sign-in. The start screen shows one or all; every project belongs to one. The MCP tools call it `account`, by its username.
+_Avoid_: Tenant, workspace, channel
+
 **Planned tile**:
 One spot in the Instagram grid before the latest posts: a project (shown with its first slide), an image added in Gridline, or a placeholder.
 _Avoid_: Post (that's what is on Instagram), grid image

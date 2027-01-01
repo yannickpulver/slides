@@ -57,7 +57,8 @@ if [ ! -f "$APPCAST" ]; then
   (cd macos/SlidesCore && swift test) > "$OUT/test.log" 2>&1 || fail "tests failed, see $OUT/test.log"
 
   step "Build $VERSION ($BUILD)"
-  (cd macos && tuist generate --no-open) > "$OUT/build.log" 2>&1 || fail "tuist failed, see $OUT/build.log"
+  # Tuist caches the manifest and misses a changed VERSION file, but not a changed variable.
+  (cd macos && TUIST_SLIDES_VERSION="$VERSION" tuist generate --no-open) > "$OUT/build.log" 2>&1 || fail "tuist failed, see $OUT/build.log"
   xcodebuild archive \
     -workspace macos/Slides.xcworkspace -scheme Slides -configuration Release \
     -destination "generic/platform=macOS" \
@@ -74,6 +75,9 @@ if [ ! -f "$APPCAST" ]; then
   plutil -insert signingStyle -string manual "$OUT/ExportOptions.plist"
   xcodebuild -exportArchive -archivePath "$OUT/Slides.xcarchive" -exportPath "$OUT/export" \
     -exportOptionsPlist "$OUT/ExportOptions.plist" >> "$OUT/build.log" 2>&1 || fail "export failed, see $OUT/build.log"
+
+  BUILT=$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")
+  [ "$BUILT" = "$VERSION" ] || fail "the app says it is $BUILT, not $VERSION"
 
   step "Notarize"
   ditto -c -k --keepParent "$APP" "$ZIP"

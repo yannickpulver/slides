@@ -4,8 +4,8 @@ import Foundation
 /// A time alone doesn't prove a post is out, so `check` looks for one that went live around it.
 public struct PostSchedule: Equatable, Sendable {
     public private(set) var dates: [UUID: Date]
-    /// When the posts on Instagram were last compared with all these dates.
-    public private(set) var checkedAt: Date?
+    /// When each project's date was last compared with the posts on its Instagram account.
+    private var checkedAt: [UUID: Date] = [:]
 
     /// How far a post's time may be from its date: someone shares it a bit early, or Instagram is late.
     static let early: TimeInterval = 5 * 60
@@ -20,27 +20,25 @@ public struct PostSchedule: Equatable, Sendable {
         guard dates[project] != date else { return }
         dates[project] = date
         // The posts loaded before were never compared with this date.
-        if date != nil { checkedAt = nil }
+        checkedAt[project] = nil
     }
 
-    /// Whether a post could be out that the last check didn't see.
-    public func needsCheck(at now: Date = .now) -> Bool {
-        dates.values.contains { $0 <= now && !isOver($0) }
+    /// The projects whose post could be out without the last check having seen it.
+    public func toCheck(at now: Date = .now) -> Set<UUID> {
+        Set(dates.filter { $0.value <= now && !missed($0.key) }.keys)
     }
 
     /// The project's time is over and no post showed up: it failed, or was moved or deleted on Instagram.
     public func missed(_ project: UUID) -> Bool {
-        dates[project].map(isOver) ?? false
+        guard let date = dates[project], let checked = checkedAt[project] else { return false }
+        return checked > date.addingTimeInterval(Self.late)
     }
 
-    private func isOver(_ date: Date) -> Bool {
-        checkedAt.map { $0 > date.addingTimeInterval(Self.late) } ?? false
-    }
-
-    /// Compares with the times posts went live, as loaded at `now`. Returns the projects that are out and drops
-    /// their dates. Each post counts for one project, the one with the closest date.
-    public mutating func check(posts: [Date], at now: Date) -> Set<UUID> {
-        checkedAt = now
+    /// Compares `projects`, the ones of one Instagram account, with the times its posts went live, as loaded at `now`.
+    /// Returns the projects that are out and drops their dates. Each post counts for one project, the one with the closest date.
+    public mutating func check(_ projects: Set<UUID>, posts: [Date], at now: Date) -> Set<UUID> {
+        let dates = dates.filter { projects.contains($0.key) }
+        for project in dates.keys { checkedAt[project] = now }
         let pairs = dates.flatMap { project, date in
             posts.enumerated().compactMap { index, post -> (project: UUID, post: Int, distance: TimeInterval)? in
                 let delay = post.timeIntervalSince(date)
@@ -53,7 +51,7 @@ public struct PostSchedule: Equatable, Sendable {
             taken.insert(pair.post)
             published.insert(pair.project)
         }
-        for project in published { dates[project] = nil }
+        for project in published { set(nil, for: project) }
         return published
     }
 }
