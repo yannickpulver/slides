@@ -11,8 +11,16 @@ import Observation
 @Observable
 final class Instagram {
     struct Account: Codable, Equatable {
+        /// Nil when saved by a version that didn't keep it.
+        var id: String?
         let username: String
         let pictureURL: URL?
+
+        /// The username can change, the ID can't.
+        func isSame(as other: Account) -> Bool {
+            if let id, let otherID = other.id { return id == otherID }
+            return username.caseInsensitiveCompare(other.username) == .orderedSame
+        }
     }
 
     struct Post: Codable, Identifiable, Equatable {
@@ -36,7 +44,10 @@ final class Instagram {
     enum Status { case signedOut, signingIn, signedIn }
 
     private(set) var status: Status
+    /// The account this profile belongs to. Stays when signed out.
     private(set) var account: Account?
+    /// The account's picture, cut to a circle. Kept as an image, because menus can't load one.
+    private(set) var picture: NSImage?
     private(set) var posts: [Post] = []
     private(set) var pinned: [PinnedPost]
     /// Whether the pinned posts changed here and aren't in Gridline yet.
@@ -46,6 +57,11 @@ final class Instagram {
     }
     private(set) var loading = false
     var error: String?
+    /// Why this account can't sign in here, nil when it can.
+    @ObservationIgnored var refusal: (Account) -> String? = { _ in nil }
+    /// Whether to ask for the login even when the browser is signed in to Instagram, to get to another account.
+    @ObservationIgnored var asksForLogin: () -> Bool = { false }
+    @ObservationIgnored var onSignIn: () -> Void = {}
     @ObservationIgnored var onSignOut: () -> Void = {}
     @ObservationIgnored var onPinned: () -> Void = {}
     /// Gets the times the latest posts went live and when they were loaded.
@@ -65,6 +81,7 @@ final class Instagram {
             account = feed.account
             posts = feed.posts
         }
+        picture = defaults.data(forKey: Keys.picture).flatMap(Self.image)
     }
 
     /// Opens Instagram's login in the browser and waits until the token is there.
@@ -73,7 +90,7 @@ final class Instagram {
         error = nil
         status = .signingIn
         let state = UUID().uuidString.lowercased()
-        NSWorkspace.shared.open(Self.loginURL(state: state))
+        Self.openLogin(Self.loginURL(state: state, asksForLogin: asksForLogin()))
         signIn = Task {
             // The function keeps a login for 10 minutes.
             let deadline = ContinuousClock.now + .seconds(600)
@@ -81,17 +98,27 @@ final class Instagram {
                 try? await Task.sleep(for: .seconds(2))
                 guard !Task.isCancelled else { return }
                 if let token = try? await Self.fetchToken(state: state) {
+                    let account = try? await Self.fetchAccount(token: token)
+                    guard !Task.isCancelled else { return }
+                    Self.returnFromLogin()
+                    guard let account else { return failSignIn("Couldn't load your Instagram account. Please try again.") }
+                    if let refusal = refusal(account) { return failSignIn(refusal) }
                     defaults.set(token, forKey: Keys.token)
                     defaults.set(Date(), forKey: Keys.refreshedAt)
+                    save(Feed(account: account, posts: []))
                     status = .signedIn
-                    NSApp.activate()
+                    onSignIn()
                     await refresh()
                     return
                 }
             }
-            status = .signedOut
-            error = "Sign-in timed out. Please try again."
+            failSignIn("Sign-in timed out. Please try again.")
         }
+    }
+
+    private func failSignIn(_ message: String) {
+        status = .signedOut
+        error = message
     }
 
     func cancelSignIn() {
@@ -100,14 +127,23 @@ final class Instagram {
         status = .signedOut
     }
 
+    /// Forgets the sign-in. The account stays, so its projects still show whose they are, and the pinned posts
+    /// for the next sign-in.
     func signOut() {
         cancelSignIn()
-        for key in [Keys.token, Keys.refreshedAt, Keys.feed, Keys.pinned, Keys.pinnedPending] { defaults.removeObject(forKey: key) }
-        account = nil
-        posts = []
-        pinned = []
+        for key in [Keys.token, Keys.refreshedAt] { defaults.removeObject(forKey: key) }
+        if let account { save(Feed(account: account, posts: [])) }
         error = nil
         onSignOut()
+    }
+
+    /// Signs out and forgets the account too.
+    func erase() {
+        signOut()
+        for key in [Keys.feed, Keys.picture, Keys.pinned, Keys.pinnedPending] { defaults.removeObject(forKey: key) }
+        account = nil
+        picture = nil
+        pinned = []
     }
 
     /// Loads the account and the latest posts; keeps the last ones when Instagram fails.
@@ -131,12 +167,15 @@ final class Instagram {
             async let account = Self.fetchAccount(token: token)
             async let posts = Self.fetchPosts(token: token, pinned: pinned)
             let feed = try await Feed(account: account, posts: posts.shown)
-            self.account = feed.account
-            self.posts = feed.posts
-            defaults.set(try? JSONEncoder().encode(feed), forKey: Keys.feed)
+            let times = try await posts.times
+            // Signed out meanwhile
+            guard self.token != nil else { return }
+            save(feed)
             error = nil
-            onPosts(try await posts.times, now)
+            onPosts(times, now)
+            await loadPicture()
         } catch GraphError.loginExpired {
+            guard self.token != nil else { return }
             signOut()
             error = "The Instagram sign-in expired. Please sign in again."
         } catch {
@@ -192,6 +231,44 @@ final class Instagram {
         return trimmed.wholeMatch(of: /[\w-]+/).map { String($0.0) }
     }
 
+    private func save(_ feed: Feed) {
+        account = feed.account
+        posts = feed.posts
+        defaults.set(try? JSONEncoder().encode(feed), forKey: Keys.feed)
+    }
+
+    /// Instagram's picture links expire, so a small copy is kept.
+    private func loadPicture() async {
+        guard let url = account?.pictureURL, let (data, _) = try? await URLSession.shared.data(from: url),
+              let round = Self.roundPicture(data), token != nil else { return }
+        picture = Self.image(round)
+        defaults.set(round, forKey: Keys.picture)
+    }
+
+    /// Side of the picture in points; it's kept at 2x.
+    private static let pictureSize = 20.0
+
+    private static func image(_ png: Data) -> NSImage? {
+        let image = NSImage(data: png)
+        image?.size = NSSize(width: pictureSize, height: pictureSize)
+        return image
+    }
+
+    private static func roundPicture(_ data: Data) -> Data? {
+        let pixels = Int(pictureSize * 2)
+        guard let source = NSImage(data: data)?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let context = CGContext(
+                  data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
+                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else { return nil }
+        let bounds = CGRect(x: 0, y: 0, width: pixels, height: pixels)
+        context.addEllipse(in: bounds)
+        context.clip()
+        context.interpolationQuality = .high
+        context.draw(source, in: bounds)
+        return context.makeImage().flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
+    }
+
     // MARK: - Requests
 
     private static let appID = "1797906374484097"
@@ -207,7 +284,22 @@ final class Instagram {
     /// More than the grid shows, to find scheduled posts that went live while Slides wasn't running.
     private static let loadedPosts = 50
 
-    private static func loginURL(state: String) -> URL {
+    private static func openLogin(_ url: URL) {
+        #if DEBUG
+            // A test server hands out its token without a login.
+            if Gridline.testBackend != nil { return }
+        #endif
+        NSWorkspace.shared.open(url)
+    }
+
+    private static func returnFromLogin() {
+        #if DEBUG
+            if Gridline.testBackend != nil { return }
+        #endif
+        NSApp.activate()
+    }
+
+    private static func loginURL(state: String, asksForLogin: Bool) -> URL {
         var components = URLComponents(string: "https://www.instagram.com/oauth/authorize")!
         components.queryItems = [
             .init(name: "client_id", value: appID),
@@ -215,6 +307,7 @@ final class Instagram {
             .init(name: "response_type", value: "code"),
             .init(name: "scope", value: "instagram_business_basic"),
             .init(name: "enable_fb_login", value: "false"),
+            .init(name: "force_reauth", value: String(asksForLogin)),
             .init(name: "state", value: state),
         ]
         return components.url!
@@ -244,9 +337,9 @@ final class Instagram {
     }
 
     private static func fetchAccount(token: String) async throws -> Account {
-        struct Me: Decodable { let username: String; let profile_picture_url: URL? }
+        struct Me: Decodable { let id: String?; let username: String; let profile_picture_url: URL? }
         let me = try await graph(Me.self, path: "me", token: token, [.init(name: "fields", value: "username,profile_picture_url")])
-        return Account(username: me.username, pictureURL: me.profile_picture_url)
+        return Account(id: me.id, username: me.username, pictureURL: me.profile_picture_url)
     }
 
     private struct Media: Decodable {
@@ -343,6 +436,7 @@ final class Instagram {
         static let token = "instagramToken"
         static let refreshedAt = "instagramTokenRefreshedAt"
         static let feed = "instagramFeed"
+        static let picture = "instagramPicture"
         static let pinned = "instagramPinned"
         static let pinnedPending = "instagramPinnedPending"
     }

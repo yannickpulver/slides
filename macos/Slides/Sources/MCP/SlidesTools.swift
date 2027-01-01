@@ -21,35 +21,42 @@ struct SlidesTools {
     Use render_slide to see the result. \
     schedule_project notes when Instagram publishes a project; it doesn't post anything itself. \
     The Instagram grid (get_grid) shows planned tiles before the latest posts: projects, images added in Gridline and placeholders. \
-    It syncs with Gridline, and undo doesn't cover it.
+    It syncs with Gridline, and undo doesn't cover it. \
+    Slides can hold several Instagram accounts (profiles). Each project belongs to one and goes on that account's grid; \
+    the start screen shows one profile at a time. Tools without a project or tile take an account and use the shown one without it.
     """
 
     // MARK: - Definitions
 
     static let definitions: [[String: Any]] = [
-        tool("list_projects", "Lists all projects, newest first, with the time they're scheduled for on Instagram and whether they're posted.", readOnly: true),
+        tool("list_projects", "Lists the projects of all Instagram accounts, newest first, with their account, the time they're scheduled for on Instagram and whether they're posted.", readOnly: true),
         tool("open_project", "Opens a project in the editor.", ["project": projectArg], required: ["project"]),
         tool("create_project", "Creates a project with one empty slide and opens it.", [
             "name": string("Project name. Default: \"Project <date>\"."),
+            "account": accountArg,
         ]),
         tool("close_project", "Saves the open project and goes back to the project list."),
         tool("delete_project", "Moves a project to the Trash.", ["project": projectArg], required: ["project"]),
+        tool("move_project", "Moves a project to another Instagram account in Slides, also on the grid. Its post date stays.", [
+            "project": projectArg,
+            "account": string("Username of the account it moves to."),
+        ], required: ["project", "account"]),
         tool("schedule_project", "Notes that a project is scheduled on Instagram, or moved to another time. Doesn't schedule the post itself: call it once Instagram has confirmed. Puts the project in that order on the Instagram grid, and marks it as posted once a post is live around that time. Exported files carry their project's id in the extended attribute \(ExportOrigin.attribute).", [
             "project": projectArg,
             "date": string("When Instagram publishes it, in this Mac's time zone, e.g. 2026-12-24T18:30, or with an offset, e.g. 2026-12-24T17:30:00Z."),
-            "account": string("Instagram username it's scheduled on. Fails if Slides is signed in to another one, whose grid this isn't."),
+            "account": string("Instagram username it's scheduled on. Fails if the project belongs to another one; move_project changes that."),
         ], required: ["project", "date"]),
         tool("unschedule_project", "Notes that a project is no longer scheduled on Instagram. It stays on the grid.", ["project": projectArg], required: ["project"]),
         tool("set_posted", "Marks a project as posted, which also takes it off the grid and drops its post date, or as not posted.", [
             "project": projectArg,
             "posted": ["type": "boolean", "description": "true: it's on Instagram. false: it isn't."],
         ], required: ["project", "posted"]),
-        tool("get_grid", "The Instagram grid: the planned tiles, top first, and the links of the pinned posts, which show before them. The latest posts come after.", readOnly: true),
+        tool("get_grid", "The Instagram grid: the planned tiles, top first, and the links of the pinned posts, which show before them. The latest posts come after. accounts lists all accounts in Slides.", ["account": accountArg], readOnly: true),
         tool("add_to_grid", "Puts a project on the Instagram grid, or moves it there. On a placeholder or an image it takes that tile's place; on another project it goes in front. Without tile a new one goes on top, or where its post date puts it.", [
             "project": projectArg,
             "tile": string("Tile id from get_grid to put it on."),
         ], required: ["project"]),
-        tool("add_placeholder", "Adds an empty tile on top of the Instagram grid, for a post that isn't made yet."),
+        tool("add_placeholder", "Adds an empty tile on top of the Instagram grid, for a post that isn't made yet.", ["account": accountArg]),
         tool("move_on_grid", "Moves a planned tile on the Instagram grid; the others slide aside.", [
             "tile": tileArg,
             "to": integer("Position the tile ends up at among the planned ones, 1 = first."),
@@ -57,6 +64,7 @@ struct SlidesTools {
         tool("remove_from_grid", "Takes a planned tile off the Instagram grid, also in Gridline. A project itself stays, with its post date.", ["tile": tileArg], required: ["tile"]),
         tool("set_pinned_posts", "Sets which posts are pinned on the Instagram profile, so the grid shows them first. Doesn't pin anything on Instagram. Replaces the ones set before.", [
             "links": ["type": "array", "items": ["type": "string"], "description": "Links of the pinned posts in order, like https://www.instagram.com/p/ABC123/, up to \(Instagram.maxPinned). Empty for none."],
+            "account": accountArg,
         ], required: ["links"]),
         tool("get_project", "The open project: name, caption, format, selected slide and every slide with its photos, style and own caption. captionMode says which captions count: the project's (one) or the slides' (per_slide). info holds what is known about a photo: date taken (the camera's clock), camera, lens, exposure and origin, the file it was imported from. Only this tool returns info.", readOnly: true),
         tool("update_project", "Renames the open project, changes its format or sets the post caption, one for the post or one per slide.", [
@@ -151,6 +159,7 @@ struct SlidesTools {
 
     private static let projectArg = string("Project id or exact name (see list_projects).")
     private static let tileArg = string("Tile id (see get_grid).")
+    private static let accountArg = string("Instagram username of an account in Slides. Default: the one the start screen shows.")
     private static let slideArg = integer("Slide number, 1 = first. Default: the selected slide.")
     private static let slotArg = integer("Slot number, 1 = top.")
     private static let boxArg = integer("Text box number on the slide, 1 = first (see texts in get_project).")
@@ -246,6 +255,7 @@ struct SlidesTools {
                     "frames": project.frameCount,
                     "modified": project.modified.ISO8601Format(),
                     "open": project.url == openURL,
+                    "account": app.owner(of: project.id).instagram.account?.username ?? NSNull(),
                     "posted": app.postedIDs.contains(project.id),
                     "scheduled": app.schedule.dates[project.id].map(Self.local) ?? NSNull(),
                 ] as [String: Any]
@@ -260,6 +270,7 @@ struct SlidesTools {
             return try projectState()
 
         case "create_project":
+            app.show(try profile(args))
             app.newProject()
             if let name = args.string("name"), !name.isEmpty { try editor().rename(name) }
             return try projectState()
@@ -274,15 +285,22 @@ struct SlidesTools {
             app.delete(summary)
             return text("Moved \"\(summary.name)\" to the Trash.")
 
+        case "move_project":
+            let summary = try project(args)
+            guard args.has("account") else { throw ToolError("account is missing.") }
+            let target = try profile(args)
+            app.move(summary, to: target)
+            return text("\"\(summary.name)\" belongs to \(target.name).")
+
         case "schedule_project":
             let summary = try project(args)
             guard let date = args.string("date").flatMap(Self.date) else { throw ToolError("date must look like 2026-12-24T18:30.") }
             if let account = args.string("account")?.trimmingCharacters(in: CharacterSet(charactersIn: "@ ")),
-               let own = app.instagram.account?.username, account.caseInsensitiveCompare(own) != .orderedSame {
-                throw ToolError("Slides is signed in to Instagram as @\(own), not @\(account), so \"\(summary.name)\" stays as it is.")
+               let own = app.owner(of: summary.id).instagram.account?.username, account.caseInsensitiveCompare(own) != .orderedSame {
+                throw ToolError("\"\(summary.name)\" belongs to @\(own), not @\(account), so it stays as it is. move_project moves it to another account in Slides.")
             }
             app.schedule(summary, at: date)
-            let signedOut = app.instagram.token == nil ? " Slides isn't signed in to Instagram, so it can't mark it as posted by itself." : ""
+            let signedOut = app.owner(of: summary.id).instagram.token == nil ? " Slides isn't signed in to Instagram, so it can't mark it as posted by itself." : ""
             return text("\"\(summary.name)\" is scheduled for \(Self.local(date)).\(signedOut)")
 
         case "unschedule_project":
@@ -299,51 +317,57 @@ struct SlidesTools {
 
         case "get_grid":
             app.refresh()
-            return try gridState()
+            return try gridState(of: profile(args))
 
         case "add_to_grid":
-            try requireSignIn()
             let summary = try project(args)
+            let profile = app.owner(of: summary.id)
+            try requireSignIn(profile)
             let tile = try args.has("tile") ? tile(args) : nil
+            if let tile, tile.profile !== profile {
+                throw ToolError("\"\(summary.name)\" belongs to \(profile.name), but the tile is on the grid of \(tile.profile.name).")
+            }
             guard !app.postedIDs.contains(summary.id) else {
                 throw ToolError("\"\(summary.name)\" is already posted. Call set_posted with false first.")
             }
             if let tile {
-                app.plan.change { $0.place(project: summary.id, on: tile.id) }
-            } else if !app.plan.grid.projects.contains(summary.id) {
+                profile.plan.change { $0.place(project: summary.id, on: tile.tile.id) }
+            } else if !profile.plan.grid.projects.contains(summary.id) {
                 app.toggleGrid(summary)
             }
-            return try gridState()
+            return try gridState(of: profile)
 
         case "add_placeholder":
-            try requireSignIn()
-            app.plan.change { $0.addPlaceholder() }
-            return try gridState()
+            let profile = try profile(args)
+            try requireSignIn(profile)
+            profile.plan.change { $0.addPlaceholder() }
+            return try gridState(of: profile)
 
         case "move_on_grid":
-            let tile = try tile(args)
-            let tiles = app.plan.grid.visible
+            let (tile, profile) = try tile(args)
+            let tiles = profile.plan.grid.visible
             guard let to = args.int("to"), tiles.indices.contains(to - 1) else { throw ToolError("to must be 1...\(tiles.count).") }
-            app.plan.change { $0.move(tile.id, to: tiles[to - 1].id) }
-            return try gridState()
+            profile.plan.change { $0.move(tile.id, to: tiles[to - 1].id) }
+            return try gridState(of: profile)
 
         case "remove_from_grid":
-            let tile = try tile(args)
-            app.plan.change { $0.remove(tile.id) }
-            return try gridState()
+            let (tile, profile) = try tile(args)
+            profile.plan.change { $0.remove(tile.id) }
+            return try gridState(of: profile)
 
         case "set_pinned_posts":
-            try requireSignIn()
+            let profile = try profile(args)
+            try requireSignIn(profile)
             guard let links = args.strings("links"), links.count <= Instagram.maxPinned else {
                 throw ToolError("links must be a list of up to \(Instagram.maxPinned) links.")
             }
             if let bad = links.first(where: { Instagram.shortcode(of: $0) == nil }) { throw ToolError("\(bad) isn't a link to a post.") }
-            guard let missing = await app.instagram.setPinned(links: links) else {
+            guard let missing = await profile.instagram.setPinned(links: links) else {
                 throw ToolError("Couldn't look up the posts on Instagram, so the pinned posts stay as they are.")
             }
-            var state = try gridState()
+            var state = try gridState(of: profile)
             if missing > 0 {
-                state.insert(["type": "text", "text": "\(missing) of \(links.count) posts aren't on the signed-in account, so they're left out."], at: 0)
+                state.insert(["type": "text", "text": "\(missing) of \(links.count) posts aren't on \(profile.name), so they're left out."], at: 0)
             }
             return state
 
@@ -684,19 +708,31 @@ struct SlidesTools {
     }
 
     /// The grid only shows once Instagram is connected, so it can't be planned before either.
-    private func requireSignIn() throws {
-        guard app.instagram.status == .signedIn else {
-            throw ToolError("Slides isn't signed in to Instagram. The user can sign in on the start screen's Instagram grid.")
+    private func requireSignIn(_ profile: Profile) throws {
+        guard profile.instagram.status == .signedIn else {
+            let account = profile.instagram.account.map { " as @\($0.username)" } ?? ""
+            throw ToolError("Slides isn't signed in to Instagram\(account). The user can sign in on the start screen's Instagram grid.")
         }
     }
 
-    private func tile(_ args: Arguments) throws -> PlannedTile {
-        try requireSignIn()
-        let key = args.string("tile") ?? ""
-        guard let tile = app.plan.grid.visible.first(where: { $0.id.uuidString.caseInsensitiveCompare(key) == .orderedSame }) else {
-            throw ToolError("No tile \(key) on the grid. Call get_grid.")
+    /// The profile of the account in `args`, or the shown one without it.
+    private func profile(_ args: Arguments) throws -> Profile {
+        guard let name = args.string("account")?.trimmingCharacters(in: CharacterSet(charactersIn: "@ ")), !name.isEmpty else { return app.profile }
+        guard let profile = app.profiles.first(where: { $0.instagram.account?.username.caseInsensitiveCompare(name) == .orderedSame }) else {
+            throw ToolError("@\(name) has no profile in Slides. There is \(app.profiles.map(\.name).joined(separator: ", ")). The user can add one on the start screen.")
         }
-        return tile
+        return profile
+    }
+
+    /// The tile on any profile's grid.
+    private func tile(_ args: Arguments) throws -> (tile: PlannedTile, profile: Profile) {
+        let key = args.string("tile") ?? ""
+        for profile in app.profiles {
+            guard let tile = profile.plan.grid.visible.first(where: { $0.id.uuidString.caseInsensitiveCompare(key) == .orderedSame }) else { continue }
+            try requireSignIn(profile)
+            return (tile, profile)
+        }
+        throw ToolError("No tile \(key) on the grid. Call get_grid.")
     }
 
     private func slideID(_ args: Arguments, key: String = "slide", in editor: EditorModel) throws -> Slide.ID {
@@ -850,15 +886,16 @@ struct SlidesTools {
 
     // MARK: - Output
 
-    private func gridState() throws -> [[String: Any]] {
-        try requireSignIn()
+    private func gridState(of profile: Profile) throws -> [[String: Any]] {
+        try requireSignIn(profile)
         let projects = Dictionary(app.projects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return json([
-            "account": app.instagram.account?.username ?? NSNull(),
-            "syncedWithGridline": app.plan.linked,
-            "error": app.instagram.error ?? app.plan.error ?? NSNull(),
-            "pinned": app.instagram.pinned.map(\.link),
-            "planned": app.plan.grid.visible.enumerated().map { index, tile -> [String: Any] in
+            "account": profile.instagram.account?.username ?? NSNull(),
+            "accounts": app.profiles.compactMap { $0.instagram.account?.username },
+            "syncedWithGridline": profile.plan.linked,
+            "error": profile.instagram.error ?? profile.plan.error ?? NSNull(),
+            "pinned": profile.instagram.pinned.map(\.link),
+            "planned": profile.plan.grid.visible.enumerated().map { index, tile -> [String: Any] in
                 var item: [String: Any] = ["position": index + 1, "tile": tile.id.uuidString]
                 if let project = tile.project.flatMap({ projects[$0] }) {
                     item["kind"] = "project"

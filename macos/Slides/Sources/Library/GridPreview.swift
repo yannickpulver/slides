@@ -54,8 +54,8 @@ struct GridPreview: View {
         // The inspector keeps its toolbar items while closed, so they show only while the grid is open.
         .toolbar {
             if shown {
-                if instagram.status == .signedIn {
-                    ToolbarItem(placement: .primaryAction) { account }
+                if instagram.loading {
+                    ToolbarItem(placement: .primaryAction) { ProgressView().controlSize(.small) }
                         .sharedBackgroundVisibility(.hidden)
                 }
                 ToolbarSpacer(.flexible)
@@ -178,31 +178,12 @@ struct GridPreview: View {
         }
     }
 
-    private var account: some View {
-        HStack(spacing: 8) {
-            AsyncImage(url: instagram.account?.pictureURL) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                Circle().fill(.quaternary)
-            }
-            .frame(width: 22, height: 22)
-            .clipShape(Circle())
-            Text(instagram.account.map { "@\($0.username)" } ?? "Instagram")
-                .font(.headline)
-                .lineLimit(1)
-            if instagram.loading {
-                ProgressView().controlSize(.small)
-            }
-        }
-        .fixedSize()
-    }
-
     // MARK: - Signed out
 
     private var signedOut: some View {
         VStack(spacing: 12) {
             TablerIcon("brand-instagram", size: 32).foregroundStyle(.secondary)
-            Text("Grid Preview").font(.headline)
+            Text(instagram.account.map { "@\($0.username)" } ?? "Grid Preview").font(.headline)
             Text("Sign in with Instagram to plan projects in your grid, before your latest posts.")
                 .font(.callout)
                 .foregroundStyle(.secondary)

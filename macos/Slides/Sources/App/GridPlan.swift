@@ -69,6 +69,13 @@ final class GridPlan {
         error = nil
     }
 
+    /// Forgets the planned tiles here. Gridline keeps them.
+    func erase() {
+        unlink()
+        grid = PlannedGrid()
+        for key in [Keys.grid, "gridPlaceholders", "gridProjects", "gridOrder"] { defaults.removeObject(forKey: key) }
+    }
+
     private func syncOnce() async {
         guard Gridline.isAvailable, let token = instagram.token, token != unknownToken else { return }
         do {
@@ -85,6 +92,7 @@ final class GridPlan {
             let remote = Gridline.Grid(session)
 
             let rows = try await remote.rows()
+            guard instagram.token == token else { return }
             apply {
                 $0.link(to: remote.id, rows: rows)
                 $0.merge(rows)

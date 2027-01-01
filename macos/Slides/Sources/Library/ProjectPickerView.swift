@@ -8,6 +8,7 @@ struct ProjectPickerView: View {
     @State private var sort = Sort.recent
     /// The project whose post date is being set.
     @State private var dating: ProjectSummary?
+    @State private var removing: Profile?
     @AppStorage("projectsView") private var viewMode = ViewMode.grid
     @AppStorage("showGridPreview") private var showGrid = false
 
@@ -24,7 +25,8 @@ struct ProjectPickerView: View {
 
     private var filtered: [ProjectSummary] {
         let q = query.trimmingCharacters(in: .whitespaces)
-        let base = q.isEmpty ? app.projects : app.projects.filter { $0.name.localizedCaseInsensitiveContains(q) }
+        let shown = app.shownProjects
+        let base = q.isEmpty ? shown : shown.filter { $0.name.localizedCaseInsensitiveContains(q) }
         return switch sort {
         case .recent: base.sorted { $0.modified > $1.modified }
         case .oldest: base.sorted { $0.modified < $1.modified }
@@ -33,6 +35,7 @@ struct ProjectPickerView: View {
     }
 
     var body: some View {
+        let count = app.shownProjects.count
         let posted = filtered.filter { app.postedIDs.contains($0.id) }
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -48,7 +51,7 @@ struct ProjectPickerView: View {
             }
         }
         .overlay {
-            if app.projects.isEmpty {
+            if count == 0 {
                 ContentUnavailableView {
                     Label { Text("No Projects") } icon: { TablerIcon("photo", size: 40) }
                 } description: {
@@ -63,9 +66,14 @@ struct ProjectPickerView: View {
         }
         .background(Color(nsColor: .underPageBackgroundColor))
         .navigationTitle("Slides")
-        .navigationSubtitle("\(app.projects.count) \(app.projects.count == 1 ? "project" : "projects")")
+        .navigationSubtitle("\(count) \(count == 1 ? "project" : "projects")")
         .searchable(text: $query, placement: .toolbarPrincipal, prompt: "Search projects")
         .toolbar {
+            if app.profiles.count > 1 || app.profile.instagram.account != nil {
+                ToolbarItem(placement: .navigation) {
+                    ProfileMenu(app: app, onRemove: { removing = app.profile })
+                }
+            }
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
                     viewMode = viewMode == .grid ? .filmstrip : .grid
@@ -101,18 +109,35 @@ struct ProjectPickerView: View {
         .sheet(item: $dating) { project in
             PostDateSheet(project: project, date: app.schedule.dates[project.id]) { app.schedule(project, at: $0) }
         }
+        .sheet(isPresented: Binding { app.adding != nil } set: { if !$0 { app.cancelAdding() } }) {
+            if let adding = app.adding {
+                AddProfileSheet(instagram: adding.instagram, onCancel: app.cancelAdding)
+            }
+        }
+        .confirmationDialog(
+            "Remove \(removing?.name ?? "")?",
+            isPresented: Binding { removing != nil } set: { if !$0 { removing = nil } },
+            presenting: removing
+        ) { profile in
+            Button("Remove Profile", role: .destructive) { app.remove(profile) }
+        } message: { profile in
+            let next = app.profiles.first { $0 !== profile }?.name ?? ""
+            Text("Its projects move to \(next) and lose their post dates. Nothing changes on Instagram or in Gridline.")
+        }
         .inspector(isPresented: $showGrid) {
             gridPanel
+                // Each profile loads its own posts.
+                .id(app.profile.id)
                 .inspectorColumnWidth(min: 260, ideal: 300, max: 420)
         }
     }
 
     private var gridPanel: GridPreview {
         GridPreview(
-            plan: app.plan,
+            plan: app.profile.plan,
             projects: Dictionary(app.projects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }),
             schedule: app.schedule,
-            instagram: app.instagram,
+            instagram: app.profile.instagram,
             onOpen: { app.open($0) },
             shown: showGrid
         )
@@ -120,7 +145,8 @@ struct ProjectPickerView: View {
 
     @ViewBuilder
     private func projectList(_ projects: [ProjectSummary]) -> some View {
-        let planned = app.plan.grid.projects
+        let planned = app.profile.plan.grid.projects
+        let others = app.profiles.filter { $0 !== app.profile }
         switch viewMode {
         case .grid:
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 180, maximum: 240), spacing: 28, alignment: .top)], alignment: .leading, spacing: 28) {
@@ -133,6 +159,8 @@ struct ProjectPickerView: View {
                         onToggleGrid: { app.toggleGrid(project) },
                         onSetDate: { dating = project },
                         onTogglePosted: { app.togglePosted(project) },
+                        otherProfiles: others,
+                        onMove: { app.move(project, to: $0) },
                         onOpen: { app.open(project) },
                         onCopy: { if let first = project.slides.first { app.copy(first.id, of: project) } },
                         onDelete: { app.delete(project) },
@@ -153,6 +181,8 @@ struct ProjectPickerView: View {
                         onToggleGrid: { app.toggleGrid(project) },
                         onSetDate: { dating = project },
                         onTogglePosted: { app.togglePosted(project) },
+                        otherProfiles: others,
+                        onMove: { app.move(project, to: $0) },
                         onOpen: { app.open(project, slide: $0) },
                         onCopy: { app.copy($0, of: project) },
                         onDelete: { app.delete(project) },
@@ -173,6 +203,8 @@ private struct ProjectCard: View {
     let onToggleGrid: () -> Void
     let onSetDate: () -> Void
     let onTogglePosted: () -> Void
+    let otherProfiles: [Profile]
+    let onMove: (Profile) -> Void
     let onOpen: () -> Void
     /// Copies the cover: the first slide.
     let onCopy: () -> Void
@@ -213,10 +245,82 @@ private struct ProjectCard: View {
                 onToggleGrid: onToggleGrid,
                 onSetDate: onSetDate,
                 onTogglePosted: onTogglePosted,
+                otherProfiles: otherProfiles,
+                onMove: onMove,
                 onReveal: onReveal,
                 onDelete: onDelete
             )
         }
+    }
+}
+
+/// The shown profile, in the toolbar. Switches to another one, adds and removes profiles.
+private struct ProfileMenu: View {
+    let app: AppModel
+    let onRemove: () -> Void
+
+    var body: some View {
+        Menu {
+            Picker("Profile", selection: Binding { app.profile.id } set: { id in
+                if let profile = app.profiles.first(where: { $0.id == id }) { app.show(profile) }
+            }) {
+                ForEach(app.profiles) { ProfileLabel(profile: $0).tag($0.id) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            Divider()
+            Button("Add Profile…", action: app.addProfile)
+            if app.profiles.count > 1 {
+                Button("Remove Profile…", action: onRemove)
+            }
+        } label: {
+            ProfileLabel(profile: app.profile).labelStyle(.titleAndIcon)
+        }
+        .help("Switch to another Instagram profile")
+    }
+}
+
+private struct ProfileLabel: View {
+    let profile: Profile
+
+    var body: some View {
+        Label {
+            Text(profile.name)
+        } icon: {
+            if let picture = profile.instagram.picture {
+                Image(nsImage: picture)
+            } else {
+                TablerIcon("brand-instagram", size: 18)
+            }
+        }
+    }
+}
+
+/// Shows while the browser signs in another account, and why it didn't work.
+private struct AddProfileSheet: View {
+    let instagram: Instagram
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Add Profile").font(.headline)
+            Text(instagram.error ?? "Sign in to the other Instagram account in your browser. It needs to be a creator or business account.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                if instagram.status == .signingIn { ProgressView().controlSize(.small) }
+                Spacer()
+                Button("Cancel", role: .cancel, action: onCancel)
+                    .keyboardShortcut(.cancelAction)
+                if instagram.status == .signedOut {
+                    Button("Sign In Again", action: instagram.startSignIn)
+                        .keyboardShortcut(.defaultAction)
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 380)
     }
 }
 
@@ -231,6 +335,8 @@ private struct ProjectMenu: View {
     let onToggleGrid: () -> Void
     let onSetDate: () -> Void
     let onTogglePosted: () -> Void
+    let otherProfiles: [Profile]
+    let onMove: (Profile) -> Void
     let onReveal: () -> Void
     let onDelete: () -> Void
 
@@ -248,6 +354,15 @@ private struct ProjectMenu: View {
             }
         }
         Button(action: onTogglePosted) { MenuLabel(posted ? "Mark as Not Posted" : "Mark as Posted", icon: "circle-check") }
+        if !otherProfiles.isEmpty {
+            Menu {
+                ForEach(otherProfiles) { profile in
+                    Button { onMove(profile) } label: { ProfileLabel(profile: profile) }
+                }
+            } label: {
+                MenuLabel("Move to Profile", icon: "arrows-move")
+            }
+        }
         Divider()
         Button(action: onCopy) { MenuLabel(copyTitle, icon: "copy") }
         Button(action: onReveal) { MenuLabel("Show in Finder", icon: "folder") }
@@ -297,6 +412,8 @@ struct ProjectFilmstrip: View {
     let onToggleGrid: () -> Void
     let onSetDate: () -> Void
     let onTogglePosted: () -> Void
+    let otherProfiles: [Profile]
+    let onMove: (Profile) -> Void
     let onOpen: (Slide.ID?) -> Void
     let onCopy: (Slide.ID) -> Void
     let onDelete: () -> Void
@@ -330,6 +447,8 @@ struct ProjectFilmstrip: View {
                                     onToggleGrid: onToggleGrid,
                                     onSetDate: onSetDate,
                                     onTogglePosted: onTogglePosted,
+                                    otherProfiles: otherProfiles,
+                                    onMove: onMove,
                                     onReveal: onReveal,
                                     onDelete: onDelete
                                 )
@@ -352,6 +471,8 @@ struct ProjectFilmstrip: View {
                 onToggleGrid: onToggleGrid,
                 onSetDate: onSetDate,
                 onTogglePosted: onTogglePosted,
+                otherProfiles: otherProfiles,
+                onMove: onMove,
                 onReveal: onReveal,
                 onDelete: onDelete
             )
