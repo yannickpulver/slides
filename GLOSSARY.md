@@ -36,7 +36,7 @@ A still image placed anywhere on a slide's canvas, like free text. Always shown 
 _Avoid_: Free photo, sticker, floating image
 
 **Profile**:
-One Instagram account in Slides, with its own projects, grid, pinned posts and sign-in. The start screen shows one at a time; every project belongs to one. The MCP tools call it `account`, by its username.
+One Instagram account in Slides, with its own projects, grid, pinned posts and sign-in. The start screen shows one or all; every project belongs to one. The MCP tools call it `account`, by its username.
 _Avoid_: Tenant, workspace, channel
 
 **Planned tile**:

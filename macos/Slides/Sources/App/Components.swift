@@ -33,14 +33,13 @@ struct MenuLabel: View {
 
     var body: some View {
         // Menus ignore frames and draw an image at its own size, so the image itself is sized.
-        if let image = NSImage(named: "ti-\(icon)")?.copy() as? NSImage {
-            Image(nsImage: Self.sized(image))
-        }
+        if let image = Self.image(icon) { Image(nsImage: image) }
         Text(title)
         if let subtitle { Text(subtitle) }
     }
 
-    private static func sized(_ image: NSImage) -> NSImage {
+    static func image(_ icon: String) -> NSImage? {
+        guard let image = NSImage(named: "ti-\(icon)")?.copy() as? NSImage else { return nil }
         image.size = NSSize(width: 16, height: 16)
         image.isTemplate = true
         return image

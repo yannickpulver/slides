@@ -23,7 +23,7 @@ struct SlidesTools {
     The Instagram grid (get_grid) shows planned tiles before the latest posts: projects, images added in Gridline and placeholders. \
     It syncs with Gridline, and undo doesn't cover it. \
     Slides can hold several Instagram accounts (profiles). Each project belongs to one and goes on that account's grid; \
-    the start screen shows one profile at a time. Tools without a project or tile take an account and use the shown one without it.
+    the start screen shows one profile or all. Tools without a project or tile take an account; without it they use the profile shown last.
     """
 
     // MARK: - Definitions
@@ -159,7 +159,7 @@ struct SlidesTools {
 
     private static let projectArg = string("Project id or exact name (see list_projects).")
     private static let tileArg = string("Tile id (see get_grid).")
-    private static let accountArg = string("Instagram username of an account in Slides. Default: the one the start screen shows.")
+    private static let accountArg = string("Instagram username of an account in Slides. Default: the one the start screen shows, or showed last when it shows all.")
     private static let slideArg = integer("Slide number, 1 = first. Default: the selected slide.")
     private static let slotArg = integer("Slot number, 1 = top.")
     private static let boxArg = integer("Text box number on the slide, 1 = first (see texts in get_project).")
@@ -270,8 +270,7 @@ struct SlidesTools {
             return try projectState()
 
         case "create_project":
-            app.show(try profile(args))
-            app.newProject()
+            app.newProject(in: try profile(args))
             if let name = args.string("name"), !name.isEmpty { try editor().rename(name) }
             return try projectState()
 

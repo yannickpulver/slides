@@ -57,7 +57,7 @@ struct ProjectPickerView: View {
                 } description: {
                     Text("A project is one carousel of photos and videos.")
                 } actions: {
-                    Button("New Project", action: app.newProject)
+                    Button("New Project") { app.newProject() }
                         .buttonStyle(.borderedProminent)
                 }
             } else if filtered.isEmpty {
@@ -98,10 +98,24 @@ struct ProjectPickerView: View {
                         .foregroundStyle(showGrid ? Color.accentColor : .primary)
                 }
                 .help(showGrid ? "Hide the Instagram grid" : "Show your projects in your Instagram grid")
-                Button(action: app.newProject) {
-                    Label { Text("New Project") } icon: { TablerIcon("plus", size: 18) }
+                if app.showsAll {
+                    Menu {
+                        Section("New Project in") {
+                            ForEach(app.profiles) { profile in
+                                Button { app.newProject(in: profile) } label: { ProfileLabel(profile: profile) }
+                            }
+                        }
+                    } label: {
+                        Label { Text("New Project") } icon: { TablerIcon("plus", size: 18) }
+                    }
+                    .menuIndicator(.hidden)
+                    .help("New project in one of your profiles")
+                } else {
+                    Button { app.newProject() } label: {
+                        Label { Text("New Project") } icon: { TablerIcon("plus", size: 18) }
+                    }
+                    .help("New project (⌘N)")
                 }
-                .help("New project (⌘N)")
             }
         }
         .onAppear(perform: app.refresh)
@@ -125,9 +139,15 @@ struct ProjectPickerView: View {
             Text("Its projects move to \(next) and lose their post dates. Nothing changes on Instagram or in Gridline.")
         }
         .inspector(isPresented: $showGrid) {
-            gridPanel
-                // Each profile loads its own posts.
-                .id(app.profile.id)
+            Group {
+                if app.showsAll {
+                    GridProfilePicker(profiles: app.profiles, shown: showGrid, onPick: app.show)
+                } else {
+                    gridPanel
+                        // Each profile loads its own posts.
+                        .id(app.profile.id)
+                }
+            }
                 .inspectorColumnWidth(min: 260, ideal: 300, max: 420)
         }
     }
@@ -145,8 +165,7 @@ struct ProjectPickerView: View {
 
     @ViewBuilder
     private func projectList(_ projects: [ProjectSummary]) -> some View {
-        let planned = app.profile.plan.grid.projects
-        let others = app.profiles.filter { $0 !== app.profile }
+        let planned = app.profiles.reduce(into: Set<UUID>()) { $0.formUnion($1.plan.grid.projects) }
         switch viewMode {
         case .grid:
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 180, maximum: 240), spacing: 28, alignment: .top)], alignment: .leading, spacing: 28) {
@@ -156,10 +175,11 @@ struct ProjectPickerView: View {
                         inGrid: planned.contains(project.id),
                         posted: app.postedIDs.contains(project.id),
                         schedule: app.schedule,
+                        owner: app.showsAll ? app.owner(of: project.id) : nil,
                         onToggleGrid: { app.toggleGrid(project) },
                         onSetDate: { dating = project },
                         onTogglePosted: { app.togglePosted(project) },
-                        otherProfiles: others,
+                        otherProfiles: app.profiles.filter { $0 !== app.owner(of: project.id) },
                         onMove: { app.move(project, to: $0) },
                         onOpen: { app.open(project) },
                         onCopy: { if let first = project.slides.first { app.copy(first.id, of: project) } },
@@ -178,10 +198,11 @@ struct ProjectPickerView: View {
                         inGrid: planned.contains(project.id),
                         posted: app.postedIDs.contains(project.id),
                         schedule: app.schedule,
+                        owner: app.showsAll ? app.owner(of: project.id) : nil,
                         onToggleGrid: { app.toggleGrid(project) },
                         onSetDate: { dating = project },
                         onTogglePosted: { app.togglePosted(project) },
-                        otherProfiles: others,
+                        otherProfiles: app.profiles.filter { $0 !== app.owner(of: project.id) },
                         onMove: { app.move(project, to: $0) },
                         onOpen: { app.open(project, slide: $0) },
                         onCopy: { app.copy($0, of: project) },
@@ -200,6 +221,7 @@ private struct ProjectCard: View {
     let inGrid: Bool
     let posted: Bool
     let schedule: PostSchedule
+    let owner: Profile?
     let onToggleGrid: () -> Void
     let onSetDate: () -> Void
     let onTogglePosted: () -> Void
@@ -228,7 +250,7 @@ private struct ProjectCard: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator, lineWidth: 0.5))
                 .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.accentColor, lineWidth: hovering ? 3 : 0).padding(-4))
                 .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
-            ProjectCaption(project: project, inGrid: inGrid, schedule: schedule)
+            ProjectCaption(project: project, inGrid: inGrid, schedule: schedule, owner: owner)
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: onOpen)
@@ -261,20 +283,24 @@ private struct ProfileMenu: View {
 
     var body: some View {
         Menu {
-            Picker("Profile", selection: Binding { app.profile.id } set: { id in
-                if let profile = app.profiles.first(where: { $0.id == id }) { app.show(profile) }
+            Picker("Profile", selection: Binding { app.showsAll ? nil : app.profile.id } set: { id in
+                if let profile = app.profiles.first(where: { $0.id == id }) { app.show(profile) } else { app.showAll() }
             }) {
-                ForEach(app.profiles) { ProfileLabel(profile: $0).tag($0.id) }
+                if app.profiles.count > 1 { AllProfilesLabel().tag(String?.none) }
+                ForEach(app.profiles) { ProfileLabel(profile: $0).tag(Optional($0.id)) }
             }
             .pickerStyle(.inline)
             .labelsHidden()
             Divider()
             Button("Add Profile…", action: app.addProfile)
-            if app.profiles.count > 1 {
+            if app.profiles.count > 1, !app.showsAll {
                 Button("Remove Profile…", action: onRemove)
             }
         } label: {
-            ProfileLabel(profile: app.profile).labelStyle(.titleAndIcon)
+            Group {
+                if app.showsAll { AllProfilesLabel() } else { ProfileLabel(profile: app.profile) }
+            }
+            .labelStyle(.titleAndIcon)
         }
         .help("Switch to another Instagram profile")
     }
@@ -287,11 +313,44 @@ private struct ProfileLabel: View {
         Label {
             Text(profile.name)
         } icon: {
-            if let picture = profile.instagram.picture {
-                Image(nsImage: picture)
-            } else {
-                TablerIcon("brand-instagram", size: 18)
+            if let picture = profile.instagram.picture ?? MenuLabel.image("brand-instagram") { Image(nsImage: picture) }
+        }
+    }
+}
+
+private struct AllProfilesLabel: View {
+    var body: some View {
+        Label {
+            Text("All Profiles")
+        } icon: {
+            if let image = MenuLabel.image("stack-2") { Image(nsImage: image) }
+        }
+    }
+}
+
+/// Instead of the grid while all profiles are shown: a grid belongs to one.
+private struct GridProfilePicker: View {
+    let profiles: [Profile]
+    /// Whether the grid panel is open.
+    let shown: Bool
+    let onPick: (Profile) -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            TablerIcon("brand-instagram", size: 32).foregroundStyle(.secondary)
+            Text("Each profile has its own grid.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            ForEach(profiles) { profile in
+                Button { onPick(profile) } label: { ProfileLabel(profile: profile) }
+                    .controlSize(.large)
             }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Keeps search and buttons above the projects, like the grid does.
+        .toolbar {
+            if shown { ToolbarSpacer(.flexible) }
         }
     }
 }
@@ -376,12 +435,26 @@ private struct ProjectCaption: View {
     let project: ProjectSummary
     let inGrid: Bool
     let schedule: PostSchedule
+    /// Whose project it is, when projects of several profiles are shown.
+    let owner: Profile?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(project.name)
-                .font(.headline)
-                .lineLimit(1)
+            HStack(spacing: 6) {
+                if let owner {
+                    Group {
+                        if let picture = owner.instagram.picture {
+                            Image(nsImage: picture).resizable().frame(width: 16, height: 16)
+                        } else {
+                            TablerIcon("brand-instagram", size: 16).foregroundStyle(.secondary)
+                        }
+                    }
+                    .help(owner.name)
+                }
+                Text(project.name)
+                    .font(.headline)
+                    .lineLimit(1)
+            }
             HStack(spacing: 6) {
                 Text("\(project.frameCount) \(project.frameCount == 1 ? "slide" : "slides") · \(project.modified.formatted(.relative(presentation: .named)))")
                 if project.hasPanorama {
@@ -409,6 +482,7 @@ struct ProjectFilmstrip: View {
     let inGrid: Bool
     let posted: Bool
     let schedule: PostSchedule
+    let owner: Profile?
     let onToggleGrid: () -> Void
     let onSetDate: () -> Void
     let onTogglePosted: () -> Void
@@ -424,7 +498,7 @@ struct ProjectFilmstrip: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ProjectCaption(project: project, inGrid: inGrid, schedule: schedule)
+            ProjectCaption(project: project, inGrid: inGrid, schedule: schedule, owner: owner)
                 .padding(.horizontal, 28)
                 .contentShape(Rectangle())
                 .onTapGesture { onOpen(nil) }

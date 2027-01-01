@@ -10,8 +10,10 @@ final class AppModel {
     let library: ProjectLibrary
     /// The Instagram accounts, in the order they were added. There is always one, even before the first sign-in.
     private(set) var profiles: [Profile] = []
-    /// The profile the start screen shows.
+    /// The profile the start screen shows, or showed last before it shows all.
     private(set) var profile: Profile
+    /// The start screen shows the projects of all profiles.
+    private(set) var showsAll = AppModel.defaults.bool(forKey: "showsAllProfiles")
     /// The profile being added, until its sign-in is done.
     private(set) var adding: Profile?
     /// Each project's profile. Projects without one belong to the first.
@@ -92,11 +94,13 @@ final class AppModel {
         for profile in profiles { profile.plan.sync() }
     }
 
-    /// Creates a project in the shown profile and opens it.
-    func newProject() {
+    /// Creates a project in a profile, the shown one by default, and opens it.
+    func newProject(in owner: Profile? = nil) {
         close()
+        let owner = owner ?? profile
         guard let (project, url) = try? library.create(name: EditorModel.defaultName()) else { return }
-        setOwner(profile, of: project.id)
+        setOwner(owner, of: project.id)
+        follow(owner)
         editor = EditorModel(project: project, url: url, library: library)
         refresh()
     }
@@ -107,7 +111,7 @@ final class AppModel {
         let editor = EditorModel(project: project, url: summary.url, library: library)
         if let slide, project.slides.contains(where: { $0.id == slide }) { editor.select(slide) }
         // An agent can open any project; going back leads to the list it's in.
-        show(owner(of: summary.id))
+        follow(owner(of: summary.id))
         self.editor = editor
     }
 
@@ -149,17 +153,32 @@ final class AppModel {
 
     // MARK: - Profiles
 
-    /// The projects of the shown profile.
-    var shownProjects: [ProjectSummary] { projects.filter { owner(of: $0.id) === profile } }
+    /// The projects of the shown profile, or of all.
+    var shownProjects: [ProjectSummary] { showsAll ? projects : projects.filter { owner(of: $0.id) === profile } }
 
     func owner(of project: UUID) -> Profile {
         profiles.first { $0.id == owners[project] } ?? profiles[0]
     }
 
     func show(_ profile: Profile) {
+        if showsAll { setShowsAll(false) }
         guard profile !== self.profile else { return }
         self.profile = profile
         Self.defaults.set(profile.id, forKey: "activeProfile")
+    }
+
+    func showAll() {
+        if !showsAll, profiles.count > 1 { setShowsAll(true) }
+    }
+
+    /// Shows the profile of a project that opens, unless its project is on the start screen anyway.
+    private func follow(_ profile: Profile) {
+        if !showsAll { show(profile) }
+    }
+
+    private func setShowsAll(_ all: Bool) {
+        showsAll = all
+        Self.defaults.set(all, forKey: "showsAllProfiles")
     }
 
     /// Opens Instagram's login for another account. It becomes a profile once it's signed in.
@@ -183,7 +202,7 @@ final class AppModel {
         profiles.removeAll { $0 === removed }
         owners = owners.filter { $0.value != removed.id }
         saveProfiles()
-        if profile === removed { show(profiles[0]) }
+        if profile === removed || profiles.count == 1 { show(profiles[0]) }
         removed.erase()
     }
 
